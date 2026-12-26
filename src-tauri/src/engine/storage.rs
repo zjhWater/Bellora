@@ -20,10 +20,13 @@ impl Storage {
 
     pub fn default_path() -> PathBuf {
         directories::BaseDirs::new()
-            .map(|base| {
-                base.config_dir()
-                    .join("Reminder4Health")
-                    .join("state.json")
+            .map(|base| base.config_dir().join("Reminder4Health").join("state.json"))
+            .or_else(|| {
+                std::env::var_os("APPDATA").map(|dir| {
+                    PathBuf::from(dir)
+                        .join("Reminder4Health")
+                        .join("state.json")
+                })
             })
             .unwrap_or_else(|| PathBuf::from("Reminder4Health-state.json"))
     }
@@ -32,56 +35,57 @@ impl Storage {
         &self.path
     }
 
-    pub fn load(&self) -> LoadResult {
-        match fs::read_to_string(&self.path) {
-            Ok(raw) => match serde_json::from_str::<PersistedState>(&raw) {
-                Ok(mut state) => {
-                    state.settings.normalize();
-                    LoadResult {
-                        state,
-                        issue: None,
-                    }
-                }
-                Err(err) => {
-                    let backup = self.backup_corrupt();
-                    let issue = match &backup {
-                        Some(path) => format!(
-                            "state.json 解析失败({err})，已备份到 {}，使用默认值",
-                            path.display()
-                        ),
-                        None => format!("state.json 解析失败({err})，备份失败，使用默认值"),
-                    };
-                    LoadResult {
-                        state: PersistedState::default(),
-                        issue: Some(issue),
-                    }
-                }
-            },
-            Err(err) if err.kind() == io::ErrorKind::NotFound => LoadResult {
-                state: PersistedState::default(),
-                issue: None,
-            },
-            Err(err) => {
-                let backup = self.backup_corrupt();
-                let issue = match &backup {
-                    Some(path) => format!(
-                        "读取存档失败({err})，已备份到 {}，使用默认值",
-                        path.display()
-                    ),
-                    None => format!("读取存档失败({err})，备份失败，使用默认值"),
-                };
-                LoadResult {
-                    state: PersistedState::default(),
-                    issue: Some(issue),
-                }
-            }
+    /// 存档通过重命名替换，用单独的锁文件覆盖整个应用生命周期。
+    pub fn lock(&self) -> io::Result<fs::File> {
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent)?;
         }
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.path.with_extension("lock"))?;
+        file.try_lock()?;
+        Ok(file)
     }
 
-    fn backup_corrupt(&self) -> Option<PathBuf> {
-        let stamp = chrono::Local::now().format("%Y%m%d%H%M%S");
-        let target = self.path.with_extension(format!("json.corrupt-{stamp}"));
-        fs::rename(&self.path, &target).ok().map(|_| target)
+    /// 只有文件不存在或损坏内容已成功备份，才允许从默认状态继续写入。
+    pub fn load(&self) -> io::Result<LoadResult> {
+        let raw = match fs::read(&self.path) {
+            Ok(data) => data,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                return Ok(LoadResult {
+                    state: PersistedState::default(),
+                    issue: None,
+                });
+            }
+            Err(err) => return Err(err),
+        };
+        match serde_json::from_slice::<PersistedState>(&raw) {
+            Ok(mut state) => {
+                state.settings.normalize();
+                Ok(LoadResult { state, issue: None })
+            }
+            Err(err) => {
+                let stamp = chrono::Local::now().format("%Y%m%d%H%M%S%9f");
+                let backup = self.path.with_extension(format!("json.corrupt-{stamp}"));
+                if backup.try_exists()? {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "备份文件已存在",
+                    ));
+                }
+                fs::rename(&self.path, &backup)?;
+                Ok(LoadResult {
+                    state: PersistedState::default(),
+                    issue: Some(format!(
+                        "state.json 解析失败({err})，已备份到 {}，使用默认值",
+                        backup.display()
+                    )),
+                })
+            }
+        }
     }
 
     pub fn save(&self, state: &PersistedState) -> io::Result<()> {
@@ -112,6 +116,19 @@ mod tests {
     }
 
     #[test]
+    fn only_one_writer_per_state_directory() {
+        let (storage, dir) = temp_storage("lock");
+        let lock = storage.lock().unwrap();
+        assert_eq!(
+            storage.lock().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(lock);
+        drop(storage.lock().unwrap());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn save_and_load_roundtrip() {
         let (storage, dir) = temp_storage("roundtrip");
         let state = PersistedState {
@@ -132,7 +149,7 @@ mod tests {
             ..PersistedState::default()
         };
         storage.save(&state).unwrap();
-        let loaded = storage.load();
+        let loaded = storage.load().unwrap();
         assert!(loaded.issue.is_none());
         assert_eq!(loaded.state.settings.interval, 45);
         assert!(!loaded.state.settings.sound);
@@ -146,7 +163,7 @@ mod tests {
     #[test]
     fn missing_file_uses_defaults_without_issue() {
         let (storage, dir) = temp_storage("missing");
-        let loaded = storage.load();
+        let loaded = storage.load().unwrap();
         assert!(loaded.issue.is_none());
         assert_eq!(loaded.state.settings.interval, 30);
         assert_eq!(loaded.state.day.drinks, 0);
@@ -154,11 +171,22 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_path_is_never_moved_as_a_corrupt_save() {
+        let (storage, dir) = temp_storage("unreadable");
+        fs::create_dir_all(storage.path()).unwrap();
+        let marker = storage.path().join("keep");
+        fs::write(&marker, b"untouched").unwrap();
+        assert!(storage.load().is_err());
+        assert_eq!(fs::read(marker).unwrap(), b"untouched");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn corrupt_file_is_backed_up_and_defaults_used() {
         let (storage, dir) = temp_storage("corrupt");
         fs::create_dir_all(&dir).unwrap();
         fs::write(storage.path(), b"{ not json").unwrap();
-        let loaded = storage.load();
+        let loaded = storage.load().unwrap();
         assert!(loaded.issue.is_some());
         assert_eq!(loaded.state.settings.water_goal, 8);
         assert!(!storage.path().exists());
@@ -173,6 +201,7 @@ mod tests {
             })
             .collect();
         assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read(backups[0].path()).unwrap(), b"{ not json");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -185,7 +214,7 @@ mod tests {
             br#"{"settings":{"interval":999,"volume":250,"waterGoal":0,"scale":9.0}}"#,
         )
         .unwrap();
-        let loaded = storage.load();
+        let loaded = storage.load().unwrap();
         assert_eq!(loaded.state.settings.interval, 180);
         assert_eq!(loaded.state.settings.volume, 100);
         assert_eq!(loaded.state.settings.water_goal, 1);
@@ -198,6 +227,9 @@ mod tests {
     fn default_path_points_to_appdata() {
         let path = Storage::default_path();
         let text = path.to_string_lossy().to_lowercase();
-        assert!(text.ends_with("reminder4health\\state.json") || text.ends_with("reminder4health/state.json"));
+        assert!(
+            text.ends_with("reminder4health\\state.json")
+                || text.ends_with("reminder4health/state.json")
+        );
     }
 }

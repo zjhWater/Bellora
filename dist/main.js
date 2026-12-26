@@ -1,6 +1,6 @@
-// Reminder4Health desktop widget: pixel workstation ported from the DSH plugin.
-// Rust owns every timing/state decision; this file only renders snapshots
-// from `get_state` / `state-changed` and maps clicks to invoke commands.
+import { animationRules, createSittingClock } from './xiaoman/rules.js'
+
+// 主挂件负责窗口、交互和提醒，计时与存档由 Rust 管理。
 (function () {
   'use strict'
 
@@ -13,542 +13,160 @@
   var CUP_MS = 60 * 60 * 1000
   var GROW_MS = 5 * 60 * 1000
   var AUTO_HIDE_MS = 60 * 1000
-  var MINI_HEIGHT = 64
+  var MINI_HEIGHT = 88
 
   var TEXT = {
     zh: {
-      tagSettings: '设置',
-      close: '关闭',
-      lang: '语言',
-      langAuto: '跟随系统',
-      statWork: '今日工作',
-      interval: '提醒间隔',
-      unitMinute: '分钟',
-      sound: '提示音',
-      volume: '提示音量',
-      waterOn: '喝水提醒',
-      unitCup: '杯',
-      workRecord: '工作记录',
-      workRecordAuto: '累计开机且在座的时长',
-      autoStart: '开机自启',
-      size: '画面大小',
-      fontSize: '角标字号',
-      bgOpacity: '背景透明度',
-      smartAway: '智能休息',
-      smartAwayHint: '空闲后自动离座，新输入自动回来；锁屏期间不计时',
-      awayIdle: '空闲阈值',
-      closeAction: '× 按钮',
-      fullscreenDnd: '全屏时勿扰',
-      fullscreenHint: '全屏时不弹卡片、不发通知、不响提示音；退出全屏后各补一次提醒',
       closeHide: '隐藏到托盘',
       closeQuit: '退出程序',
-      resume: '恢复提醒',
-      guide: '参考《中国居民膳食指南（2022）》：成年男性每天饮水 1700ml、女性 1500ml。',
-      cardTitle: '站起来活动活动，喝点水',
-      ack: '我站起来了！',
+      standLabel: '{name}提醒你', cardTitle: '起来伸个懒腰吧',
+      ack: '我起来啦',
       snooze: '再过 5 分钟',
-      pauseToday: '不再提醒',
-      cupTitle: '已经专注一小时，去喝杯水吧',
+      pauseToday: '今天不再提醒',
+      cupTitle: '喝口水，歇一歇',
       drank: '已喝一杯',
       gotIt: '知道了',
       miniCollapse: '收起到小杯排',
-      settings: '设置',
+      settings: '设置', resetView: '重置视角',
+      deskHint: '右键打开菜单 · 按住右键左右拖动旋转',
       petLabel: '久坐提醒',
-      pcLabel: '开机关机',
+      dayOn: '上班', dayOff: '下班', away: '临时离开', week: '本周小结', skip: '跳过动画',
       chairLabel: '回来工作',
       cupLabel: '喝一杯',
+      miniBack: '回来',
       miniExpand: '展开挂件',
-      badgeWork: '工作',
-      badgeLeave: '离开',
-      badgeOff: '收工',
       titleAway: '离开中 · 点椅子回来',
-      titleOffWork: '今天已收工 · 点电脑重新开机',
-      titleOff: '点一下显示器开始今天的工作',
-      titlePaused: '今天不再提醒 · 收工或跨天后恢复',
-      titleNext: function (c) { return '下次提醒 ' + c + ' · 点小人离开，点电脑关机' },
-      titleIdle: '点小人离开 · 点电脑关机',
-      hintAway: '已离开电脑，点椅子回来继续工作',
-      hintOffWork: '今天已收工，点电脑可以重新开机',
-      hintOff: '点一下画面里的显示器，开始今天的工作',
-      hintPaused: '已暂停到今天结束，可点「恢复提醒」提前恢复',
-      hintNext: function (c) { return '下次提醒 ' + c },
+      titleOffWork: '今天已收工 · 点显示器重新上班',
+      titleOff: '点显示器或电源键上班',
+      titlePaused: '今天暂停起身提醒 · 可在设置中恢复',
+      titleNext: function (c) { return '下次提醒 ' + c + ' · 点{name}离开，点显示器下班' },
+      titleIdle: '点{name}离开 · 点显示器下班',
       titleWater: function (d, g) { return ' · 水 ' + d + '/' + g + ' 杯' },
-      durHM: function (h, m) { return h + ' 小时 ' + m + ' 分' },
-      durMin: function (m) { return m + ' 分钟' },
       cupN: function (i) { return '第 ' + i + ' 杯水' }
     },
     en: {
-      tagSettings: 'Settings',
-      close: 'Close',
-      lang: 'Language',
-      langAuto: 'Follow system',
-      statWork: 'Worked',
-      interval: 'Remind every',
-      unitMinute: 'min',
-      sound: 'Sound',
-      volume: 'Volume',
-      waterOn: 'Water',
-      unitCup: 'cups',
-      workRecord: 'Work log',
-      workRecordAuto: 'desk time since boot',
-      autoStart: 'Launch at login',
-      size: 'Size',
-      fontSize: 'Badge size',
-      bgOpacity: 'Background opacity',
-      smartAway: 'Smart away',
-      smartAwayHint: 'Away after idle, back on new input; no timing while locked',
-      awayIdle: 'Idle threshold',
-      closeAction: '× button',
-      fullscreenDnd: 'Do not disturb in fullscreen',
-      fullscreenHint: 'No cards, notifications or chimes in fullscreen; each reminder is shown once after leaving fullscreen',
       closeHide: 'Hide to tray',
       closeQuit: 'Quit app',
-      resume: 'Resume',
-      guide: 'Reference: Chinese Dietary Guidelines (2022) — 1700 ml a day for adult men, 1500 ml for adult women.',
-      cardTitle: 'Time to stand up and drink some water',
+      standLabel: 'A note from {name}', cardTitle: 'Let’s stretch a little',
       ack: 'I stood up!',
       snooze: 'In 5 minutes',
       pauseToday: 'Not today',
-      cupTitle: 'One hour focused — time for a glass of water',
+      cupTitle: 'Time for a sip of water',
       drank: 'I drank a cup',
       gotIt: 'Got it',
       miniCollapse: 'Collapse to cups',
-      settings: 'Settings',
+      settings: 'Settings', resetView: 'Reset view',
+      deskHint: 'Right-click for menu · Right-drag to rotate',
       petLabel: 'Stand-up reminder',
-      pcLabel: 'Power',
+      dayOn: 'Clock in', dayOff: 'Clock out', away: 'Take a break', week: 'This week', skip: 'Skip animation',
       chairLabel: 'Back to work',
       cupLabel: 'Drink a cup',
+      miniBack: 'Back',
       miniExpand: 'Expand widget',
-      badgeWork: 'Working',
-      badgeLeave: 'Away',
-      badgeOff: 'Off',
       titleAway: 'Away — click the chair to come back',
       titleOffWork: 'Done for today — click the monitor to start again',
       titleOff: 'Click the monitor to start your day',
-      titlePaused: 'No reminders today · resumes after shutdown or tomorrow',
-      titleNext: function (c) { return 'Next reminder ' + c + ' · click the worker to leave, the monitor to shut down' },
-      titleIdle: 'Click the worker to leave · click the monitor to shut down',
-      hintAway: 'Away from the desk — click the chair to come back',
-      hintOffWork: 'Done for today — click the monitor to start again',
-      hintOff: 'Click the monitor in the scene to start your day',
-      hintPaused: 'Paused until end of day — Resume restores it earlier',
-      hintNext: function (c) { return 'Next reminder ' + c },
+      titlePaused: 'Stand-up reminders paused today · resume in Settings',
+      titleNext: function (c) { return 'Next reminder ' + c + ' · click {name} to leave, the monitor to clock out' },
+      titleIdle: 'Click {name} to leave · click the monitor to clock out',
       titleWater: function (d, g) { return ' · water ' + d + '/' + g },
-      durHM: function (h, m) { return h + 'h ' + m + 'm' },
-      durMin: function (m) { return m + ' min' },
       cupN: function (i) { return 'Cup ' + i }
     }
   }
 
-  var TEMPLATE = [
-    '<style>',
-    ':host{all:initial;display:block;position:fixed;right:0;bottom:0;--scale:1;--ui:32px;--base:240px;--hsize:15px;',
-    // 底板跟随系统主题：浅色白底、深色深灰底，透明度由 --bg-opacity 控制。
-    '--bg-plate:rgba(245,246,248,var(--bg-opacity,.5));',
-    'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;',
-    'font-size:15px;line-height:1.5;color:#1f2430;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}',
-    '.stack{position:relative;display:flex;flex-direction:column;align-items:flex-end;gap:8px;padding:8px;box-sizing:border-box}',
-    '.stage{display:block;line-height:0;transform-origin:center bottom}',
-    '[hidden]{display:none!important}',
-    '.card,.panel{position:relative;width:340px;box-sizing:border-box;background:#fff;',
-    'border:1px solid #e6e8f0;border-radius:14px;font-family:var(--hfont,inherit);font-size:var(--hsize,15px);',
-    'line-height:1.6;box-shadow:0 10px 30px rgba(24,32,55,.14),0 2px 6px rgba(24,32,55,.06);padding:14px 16px 12px;overflow:auto;overflow-wrap:anywhere}',
-    '.panel{position:fixed;right:8px;top:8px;z-index:4;max-height:calc(100vh - 16px);max-width:calc(100vw - 16px)}',
-    '@keyframes cardIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}',
-    '.card.show{animation:cardIn .18s ease-out}',
-    '.card-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}',
-    '.tag{font-size:calc(var(--hsize,15px) * .86);letter-spacing:.08em;color:#7b8496;background:#f2f4f9;border-radius:6px;padding:2px 7px}',
-    '.icon{border:0;background:transparent;color:#98a2b3;font-size:15px;line-height:1;cursor:pointer;padding:2px 5px;border-radius:6px}',
-    '.icon:hover{background:#f2f4f9;color:#4b5563}',
-    'h2{font-size:calc(var(--hsize,15px) * 1.2);margin:2px 0 4px;font-weight:600;letter-spacing:.02em}',
-    'p{margin:0;color:#5b6478}',
-    '.row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}',
-    '.row.actions{gap:7px;margin-top:14px;flex-wrap:wrap}',
-    '.row.actions button{flex:1 1 110px;min-width:0;padding:9px 4px;font-size:calc(var(--hsize,15px) * .95);white-space:normal;overflow-wrap:anywhere}',
-    'button{font:inherit;cursor:pointer;border-radius:9px;padding:8px 13px;border:1px solid transparent;',
-    'transition:background .12s ease}',
-    '.primary{background:#4f7fe0;color:#fff;font-weight:600}',
-    '.primary:hover{background:#446fca}',
-    '.ghost{background:#f5f7fb;color:#3d475b;border-color:#e3e7f0}',
-    '.ghost:hover{background:#eceff7}',
-    '.field{display:flex;align-items:center;gap:8px;margin:8px 0;color:#4b5563;font-size:calc(var(--hsize,15px) * .93)}',
-    '.field>span{width:66px;flex:none;color:#7b8496}',
-    ':host([lang="en"]) .field>span{width:88px}',
-    ':host([lang="en"]) .field{font-size:calc(var(--hsize,15px) * .88)}',
-    '.field b{color:#b6bdcb;font-weight:400}',
-    '.field em{font-style:normal;color:#98a2b3;font-size:calc(var(--hsize,15px) * .86)}',
-    '.field input[type=number]{width:60px}',
-    '.field input[type=range]{width:100px;accent-color:#4f7fe0}',
-    '.field input,.field select{padding:3px 6px;border:1px solid #e3e7f0;border-radius:7px;font:inherit;font-size:inherit;background:#fbfcfe;color:#1f2430}',
-    '.field select{padding-right:2px;cursor:pointer}',
-    '.field input[type=checkbox]{width:15px;height:15px;accent-color:#4f7fe0}',
-    '.scaleval{width:42px;text-align:right;color:#98a2b3;font-variant-numeric:tabular-nums}',
-    '.hint{margin-top:10px;font-size:calc(var(--hsize,15px) * .86);color:#98a2b3}',
-    '.pet{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:4px 6px 2px;',
-    'border:0;border-radius:12px;background:var(--bg-plate);cursor:grab;user-select:none;touch-action:none;',
-    '-webkit-tap-highlight-color:transparent}',
-    '.pet:active{cursor:grabbing}',
-    '.pet:focus,.pet:focus-visible{outline:none}',
-    '.menu{position:absolute;right:2px;top:4px;width:26px;height:26px;padding:0;border:0;border-radius:8px;',
-    'background:#3d4b6d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer;',
-    'opacity:0;transform:translateY(4px);pointer-events:none;transition:opacity .14s ease,transform .14s ease;',
-    'box-shadow:0 3px 10px rgba(24,32,55,.25);z-index:2}',
-    '.menu span{display:block;width:12px;height:2px;border-radius:1px;background:#fff}',
-    '.menu:hover{background:#4a5a80}',
-    '.menu.close{right:62px;font-size:12px;line-height:26px;color:#fff;text-align:center;font-weight:400}',
-    '.menu.close:hover{background:#b3423a}',
-    '.menu:focus-visible{opacity:1;transform:none;pointer-events:auto}',
-    ':host(:hover) .menu{opacity:1;transform:none;pointer-events:auto}',
-    ':host([data-open]) .menu{opacity:0;pointer-events:none}',
-    '.menu.mini{right:32px}',
-    ':host([data-mini]) .pet,:host([data-mini]) .menu{display:none}',
-    ':host([data-mini]) .stack{padding:calc(8px * var(--scale));gap:calc(8px * var(--scale))}',
-    '.minibar{position:relative;display:flex;align-items:flex-end;gap:calc(6px * var(--scale));padding:calc(8px * var(--scale));box-sizing:border-box;pointer-events:auto;cursor:grab;',
-    'user-select:none;-webkit-user-select:none}',
-    '.minibar.dragging{cursor:grabbing}',
-    '.minicup{pointer-events:auto;width:calc(22px * var(--scale));height:calc(26px * var(--scale));padding:0;border:0;background:none;cursor:pointer;',
-    'transform-origin:50% 100%;transition:opacity .3s ease}',
-    '.minicup svg{display:block;width:100%;height:100%;overflow:visible}',
-    '.minicups{display:flex;align-items:flex-end;gap:calc(6px * var(--scale))}',
-    '.minicup .mwater{fill:#4aa3e0;transform-box:fill-box;transform-origin:center bottom;transition:transform .6s linear}',
-    '.minicup .mglass{fill:#e8f5fd;stroke:#b9c3d6;stroke-width:1.1}',
-    '.minicup.empty .mglass{fill:#dde3ee;stroke:#c3cbdb}',
-    '.minicup.empty .mwater{opacity:0}',
-    '.minicup.done{opacity:.22}',
-    '.minicup.full svg{animation:cupBreath 1.8s ease-in-out infinite}',
-    '@keyframes cupBreath{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}',
-    '.miniacts{display:flex;align-items:center;gap:calc(4px * var(--scale));margin-left:calc(2px * var(--scale));opacity:0;pointer-events:none;transition:opacity .12s ease}',
-    '.minibar:hover .miniacts{opacity:1;pointer-events:auto}',
-    '.miniico{width:calc(26px * var(--scale));height:calc(26px * var(--scale));padding:0;border:0;border-radius:calc(8px * var(--scale));background:#3d4b6d;color:#fff;',
-    'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(3px * var(--scale));cursor:pointer}',
-    '.miniico:hover{background:#33405c}',
-    '.miniico span{display:block;width:calc(12px * var(--scale));height:calc(2px * var(--scale));border-radius:calc(1px * var(--scale));background:#fff}',
-    '.miniico.plus{font-size:calc(16px * var(--scale));line-height:calc(26px * var(--scale));display:block;text-align:center;font-weight:400}',
-    '.chips{display:flex;align-items:baseline;justify-content:center;gap:7px}',
-    '.drinkcount{font-variant-numeric:tabular-nums;min-width:1.1em;text-align:right;color:#4f7fe0;font-weight:600}',
-    '.badge{font-size:var(--ui);line-height:1.3;letter-spacing:.04em;color:#5b6478;',
-    'font-variant-numeric:tabular-nums}',
-    '.stat{display:flex;justify-content:space-between;gap:10px;padding:8px 10px;margin-bottom:6px;border-radius:9px;',
-    'background:#f6f8fc;color:#3d475b;font-size:calc(var(--hsize,15px) * .92)}',
-    '.stat b{font-weight:600;font-variant-numeric:tabular-nums}',
-    'svg.scene{width:calc(var(--base) * var(--scale));height:calc(var(--base) * 109 / 140 * var(--scale));display:block;image-rendering:pixelated;shape-rendering:crispEdges;overflow:hidden}',
-    '.power path{shape-rendering:geometricPrecision}',
-    '.hair{fill:#2b3142}.skin{fill:#f0b892}.shirt{fill:#4f7fe0}.pants{fill:#2f3648}.ink{fill:#1f2430}',
-    ':host([data-light="night"]) .hair{fill:#272b39}:host([data-light="night"]) .skin{fill:#e8b18d}',
-    ':host([data-light="night"]) .shirt{fill:#5879bd}:host([data-light="night"]) .wood{fill:#aa784a}',
-    '.chair{fill:#8b93a7}.wood{fill:#b07a45}.bezel{fill:#262b36}.screen{fill:#8fd8ff}.code{fill:#2f6f9e}',
-    '.kb{fill:#cfd6e4}.cupbody{fill:#e8f5fd;stroke:#a9cfe5;stroke-width:.35}.cupwater{fill:#4aa3e0}.cupshine{fill:#fbfeff}.cuprim{fill:#c7e4f4}',
-    '.power{display:none}',
-    ':host([data-pc="off"]) .power{display:inline}',
-    '.pose-rise,.pose-stand,.pose-walk,.pose-legsup,.pose-sip{display:none}',
-    '[tabindex]:focus{outline:none}',
-    '.cupwater{transition:transform .8s linear,opacity .4s ease;transform-box:fill-box;transform-origin:center bottom}',
-    '@media (prefers-reduced-motion:reduce){.cupwater{transition:none}:host([data-mode="sip"]) .sip-lift{transform:translate(-5px,-5px)}}',
-    '@keyframes sipPulse{0%{transform:none}35%{transform:translateY(-1px) scale(1.06)}100%{transform:none}}',
-    '#cup.sip{animation:sipPulse .45s ease-out}',
-    '#cup.celebrate{animation:cupCelebrate .9s steps(2,end)}',
-    '@keyframes cupCelebrate{0%,100%{transform:translateY(0)}25%,75%{transform:translateY(-2px)}}',
-    ':host([data-mode="rising"][data-rise="0"]) .pose-sit{transform:translate(2px,1px)}',
-    ':host([data-mode="rising"][data-rise="0"]) .pose-sit>.bob{animation:none;transform:translate(1px,1px)}',
-    ':host([data-mode="rising"][data-rise="0"]) .pose-sit .hand-a,:host([data-mode="rising"][data-rise="0"]) .pose-sit .hand-b{animation:none}',
-    ':host([data-mode="pen"]) .pen-spin{display:inline}',
-    ':host([data-slump="1"]) .pose-sit>.bob{animation:none;transform:translateY(1px)}',
-    ':host([data-slump="2"]) .pose-sit>.shirt{transform:translateY(1px)}',
-    ':host([data-slump="2"]) .pose-sit>.bob{animation:none;transform:translate(1px,1px)}',
-    '.hit{cursor:pointer}',
-    'svg:focus,svg *:focus{outline:none}',
-    '.hit:hover{filter:brightness(1.08)}',
-    ':host([data-pc="off"]) .screen{fill:#39415a}',
-    ':host([data-pc="off"]) .code{display:none}',
-    ':host([data-mode="stand"]) .pose-sit{display:none}',
-    ':host([data-mode="stand"]) .pose-stand{display:inline}',
-    ':host([data-mode="rising"][data-rise="2"]) .pose-stand{display:inline}',
-    ':host([data-mode="stand"]) .code{opacity:.12}',
-    ':host([data-mode="rising"]) .code-work{display:none}:host([data-mode="rising"]) .code-rest{display:inline}',
-    ':host([data-mode="leaving"]) .pose-sit,:host([data-mode="away"]) .pose-sit,:host([data-mode="returning"]) .pose-sit{display:none}',
-    ':host([data-mode="off"]) .pose-sit,:host([data-mode="boot"]) .pose-sit,:host([data-mode="paused"]) .pose-sit{display:none}',
-    ':host([data-mode="off"]) .pose-legsup,:host([data-mode="boot"]) .pose-legsup,:host([data-mode="paused"]) .pose-legsup{display:inline}',
-    ':host([data-mode="sip"]) .pose-sit{display:none}',
-    ':host([data-mode="sip"]) .pose-sip{display:inline}',
-    ':host([data-mode="sip"]) #cup{opacity:0}',
-    ':host([data-mode="leaving"]) .pose-walk,:host([data-mode="returning"]) .pose-walk{display:inline}',
-    ':host([data-mode="leaving"]) .figure{animation:walkOut 1.15s steps(10,end) forwards}',
-    ':host([data-mode="returning"]) .figure{animation:walkIn 1.15s steps(10,end) forwards}',
-    ':host([data-mode="away"]) .pet{opacity:.6}',
-    ':host([data-mode="off"]) .pet{opacity:.55}',
-    '.bob{animation:bob 2.6s steps(1,end) infinite}',
-    '@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(1px)}}',
-    '.hand-a{animation:blinkA .44s steps(1,end) infinite}',
-    '.hand-b{animation:blinkB .44s steps(1,end) infinite}',
-    '.leg-a{animation:blinkA .46s steps(1,end) infinite}',
-    '.leg-b{animation:blinkB .46s steps(1,end) infinite}',
-    '@keyframes blinkA{0%,49%{opacity:1}50%,100%{opacity:0}}',
-    '@keyframes blinkB{0%,49%{opacity:0}50%,100%{opacity:1}}',
-    '@keyframes walkOut{0%{transform:translateX(0);opacity:1}70%{opacity:1}100%{transform:translateX(-22px);opacity:0}}',
-    '@keyframes walkIn{0%{transform:translateX(-22px);opacity:0}30%{opacity:1}100%{transform:none;opacity:1}}',
-    '.pen-spin{transform-box:fill-box;transform-origin:center;animation:penTurn .6s steps(2,end) 3}',
-    '@keyframes penTurn{0%,100%{transform:none}50%{transform:translateY(-1px) scaleY(-1)}}',
-    ':host([data-mode="rising"][data-rise="0"]) .pose-sit{display:inline}',
-    ':host([data-mode="rising"][data-rise="1"]) .pose-rise{display:inline}',
-    ':host([data-mode="rising"][data-rise="2"]) .pose-rise{display:none}',
-    ':host([data-mode="rising"][data-rise="1"]) .pose-sit{display:none}',
-    '.code-rest,.code-night,.slump-rub,.pen-spin,.phone-item{display:none}',
-    ':host([data-mode="stand"]) .code-work,:host([data-light="night"]) .code-work{display:none}',
-    ':host([data-mode="stand"]) .code-rest,:host([data-light="night"]) .code-rest{display:inline}',
-    ':host([data-light="night"]) .code-night{display:inline}',
-    ':host([data-mode="pen"]) .pose-sit>.bob{animation:none;transform:translateY(1px)}',
-    ':host([data-mode="phone"]) .pose-sit>.bob{animation:none;transform:translate(1px,1px)}',
-    ':host([data-mode="phone"]) .phone-item{display:inline}',
-    ':host([data-slump="rub"]) .slump-rub{display:inline}',
-    ':host([data-slump="rub"]) .pose-sit .hand-a,:host([data-slump="rub"]) .pose-sit .hand-b{display:none}',
-    '@keyframes flick{0%,100%{opacity:1}58%{opacity:.5}62%{opacity:1}}',
-    '.code{animation:flick 3.2s steps(1,end) infinite}',
-    ':host([data-mode="sip"]) .sip-lift{animation:sipLift 1.4s steps(1,end)}',
-    '@keyframes sipLift{0%,14%,86%,100%{transform:translate(0,0)}28%,72%{transform:translate(-5px,-5px)}}',
-    ':host([data-mode="sip"]) .sip-rest-arm{animation:sipRestArm 1.4s steps(1,end)}',
-    '@keyframes sipRestArm{0%,14%,86%,100%{opacity:1}28%,72%{opacity:0}}',
-    '@media (prefers-reduced-motion:reduce){.bob,.hand-a,.hand-b,.leg-a,.leg-b,.code,.pose-stand,.pose-rise,.pen-spin,.figure,.card.show,#cup.sip,#cup.celebrate,.sip-lift,.sip-rest-arm,.minicup.full svg{animation:none!important}}',
-    '@media (prefers-color-scheme:dark){:host{color:#e7eaf3;--bg-plate:rgba(26,29,38,var(--bg-opacity,.5))}.card,.panel{background:#1c2130;border-color:#2b3247}',
-    '.tag{background:#252c3d;color:#98a2b3}.badge{color:#a9b2c7}.icon:hover{background:#252c3d}p{color:#a9b2c7}',
-    '.ghost{background:#252c3d;border-color:#2f374b;color:#dfe5f2}.ghost:hover{background:#2c3549}',
-    '.field input,.field select{background:#232a3a;border-color:#333b52;color:#e7eaf3}.hint{color:#7b8496}}',
-    '</style>',
-    '<div class="stack" id="stack">',
-    '  <section class="card" id="card" hidden>',
-    '    <h2 data-i18n="cardTitle">站起来活动活动，喝点水</h2>',
-    '    <div class="row actions"><button class="primary" id="ack" data-i18n="ack">我站起来了！</button><button class="ghost" id="snooze" data-i18n="snooze">再过 5 分钟</button>',
-    '      <button class="ghost" id="pauseToday" data-i18n="pauseToday">不再提醒</button></div>',
-    '  </section>',
-    '  <section class="card" id="cupCard" hidden>',
-    '    <h2 data-i18n="cupTitle">已经专注一小时，去喝杯水吧</h2>',
-    '    <div class="row actions"><button class="primary" id="cupDrink" data-i18n="drank">已喝一杯</button><button class="ghost" id="cupGotIt" data-i18n="gotIt">知道了</button></div>',
-    '  </section>',
-    '  <button class="pet" id="pet" type="button" aria-label="久坐提醒" data-i18n-aria="petLabel">',
-    '    <span class="stage">',
-    '    <svg class="scene" viewBox="0 0 36 28" aria-hidden="true">',
-    '      <rect class="wood" x="12" y="20" width="24" height="3"/>',
-    '      <rect class="wood" x="13" y="23" width="1" height="4"/>',
-    '      <rect class="wood" x="34" y="23" width="1" height="4"/>',
-    '      <g class="hit" id="pc" role="button" tabindex="0" aria-label="开机关机" data-i18n-aria="pcLabel">',
-    '        <rect class="bezel" x="24" y="7" width="11" height="9"/>',
-    '        <rect class="screen" x="25" y="8" width="9" height="7"/>',
-    '        <g class="code code-work">',
-    '          <rect x="26" y="9" width="6" height="1"/><rect x="26" y="11" width="7" height="1"/>',
-    '          <rect x="26" y="13" width="5" height="1"/><rect class="screen" x="31" y="9" width="2" height="1"/>',
-    '        </g>',
-    '        <g class="code code-rest">',
-    '          <rect x="27" y="9" width="4" height="1"/><rect x="26" y="11" width="6" height="1"/><rect x="28" y="13" width="3" height="1"/>',
-    '        </g>',
-    '        <g class="code code-night"><rect class="screen" x="26" y="9" width="1" height="5"/><rect class="screen" x="32" y="9" width="1" height="5"/></g>',
-    '        <g class="power">',
-    '          <path d="M29.5 9.2v2.4" stroke="#f05252" stroke-width="0.75" stroke-linecap="round"/>',
-    '          <path d="M28 10.3A2.2 2.2 0 1 0 31 10.3" fill="none" stroke="#f05252" stroke-width="0.75" stroke-linecap="round"/>',
-    '        </g>',
-    '        <rect class="bezel" x="28" y="16" width="3" height="4"/>',
-    '        <rect class="bezel" x="26" y="19" width="7" height="1"/>',
-    '      </g>',
-    '      <rect class="kb" x="12" y="19" width="4" height="1"/>',
-    '      <g class="hit" id="chair" role="button" tabindex="0" aria-label="回来工作" data-i18n-aria="chairLabel">',
-    '        <rect class="chair" x="1" y="9" width="4" height="2" rx="1"/>',
-    '        <rect class="chair" x="1" y="11" width="3" height="9"/>',
-    '        <rect class="chair" x="1" y="17" width="4" height="3"/>',
-    '        <rect class="chair" x="1" y="20" width="8" height="2" rx="1"/>',
-    '        <rect class="chair" x="8" y="17" width="2" height="4"/>',
-    '        <rect class="chair" x="7" y="16" width="4" height="1" rx="1"/>',
-    '        <rect class="chair" x="5" y="22" width="2" height="2"/>',
-    '        <rect class="chair" x="2" y="24" width="8" height="1" rx="1"/>',
-    '        <rect class="chair" x="2" y="25" width="2" height="1"/>',
-    '        <rect class="chair" x="5" y="25" width="2" height="1"/>',
-    '        <rect class="chair" x="8" y="25" width="2" height="1"/>',
-    '      </g>',
-    '      <g class="figure">',
-    '        <g class="pose pose-sit">',
-    '          <rect class="pants" x="6" y="20" width="6" height="2"/>',
-    '          <rect class="pants" x="9" y="22" width="2" height="4"/>',
-    '          <rect class="ink" x="8" y="26" width="4" height="1"/>',
-    '          <rect class="shirt" x="6" y="13" width="6" height="7"/>',
-    '          <rect class="shirt" x="11" y="14" width="2" height="3"/>',
-    '          <rect class="shirt" x="13" y="17" width="3" height="1"/>',
-    '          <rect class="skin" x="14" y="17" width="2" height="1"/>',
-    '          <rect class="skin" x="14" y="17" width="2" height="1"/>',
-    '          <rect class="skin hand-a" x="16" y="18" width="2" height="1"/>',
-    '          <rect class="skin hand-b" x="18" y="18" width="1" height="1"/>',
-    '          <g class="pen-spin"><rect class="ink" x="14" y="17" width="5" height="1"/><rect class="cupwater" x="14" y="17" width="1" height="1"/></g>',
-    '          <g class="phone-item"><rect class="bezel" x="15" y="15" width="3" height="5"/><rect class="screen" x="16" y="16" width="1" height="2"/></g>',
-    '          <g class="bob">',
-    '            <rect class="skin" x="6" y="6" width="6" height="7"/>',
-    '            <rect class="hair" x="6" y="6" width="6" height="2"/>',
-    '            <rect class="ink" x="10" y="9" width="1" height="1"/>',
-    '            <rect class="ink" x="9" y="11" width="2" height="1"/>',
-    '            <rect class="skin slump-rub" x="11" y="9" width="2" height="3"/>',
-    '          </g>',
-    '        </g>',
-    '        <g class="pose pose-sip">',
-    '          <rect class="pants" x="6" y="20" width="6" height="2"/>',
-    '          <rect class="pants" x="9" y="22" width="2" height="4"/>',
-    '          <rect class="ink" x="8" y="26" width="4" height="1"/>',
-    '          <rect class="shirt" x="6" y="13" width="6" height="7"/>',
-    '          <rect class="shirt" x="11" y="14" width="2" height="3"/>',
-    '          <g class="sip-rest-arm"><rect class="skin" x="14" y="17" width="2" height="1"/><rect class="skin" x="16" y="18" width="2" height="1"/></g>',
-    '          <g class="sip-lift">',
-    '            <rect class="shirt" x="12" y="13" width="3" height="3"/>',
-    '            <rect class="skin" x="14" y="13" width="2" height="2"/>',
-    '            <g clip-path="url(#cupGlass)"><rect class="cupwater" x="17.6" y="13.6" width="4" height="6.4"/></g>',
-    '            <polygon class="cupbody" points="17.6,13.6 21.6,13.6 20.8,20 18.4,20"/>',
-    '            <polygon class="cupshine" points="18.3,14.1 18.9,14.1 18.7,19.4 18.2,19.4"/>',
-    '            <polygon class="cuprim" points="17.6,13.6 21.6,13.6 21.6,14.2 17.6,14.2"/>',
-    '          </g>',
-    '          <g><rect class="skin" x="6" y="6" width="6" height="7"/><rect class="hair" x="6" y="6" width="6" height="2"/>',
-    '            <rect class="ink" x="10" y="9" width="1" height="1"/><rect class="ink" x="9" y="11" width="2" height="1"/></g>',
-    '        </g>',
-    '        <g class="pose pose-rise">',
-    '          <rect class="pants" x="7" y="21" width="6" height="2"/>',
-    '          <rect class="pants" x="8" y="22" width="2" height="5"/><rect class="pants" x="12" y="22" width="2" height="5"/>',
-    '          <rect class="ink" x="7" y="27" width="3" height="1"/><rect class="ink" x="12" y="27" width="3" height="1"/>',
-    '          <rect class="shirt" x="6" y="13" width="7" height="8"/><rect class="skin" x="5" y="6" width="7" height="7"/>',
-    '          <rect class="hair" x="5" y="6" width="7" height="2"/><rect class="ink" x="9" y="9" width="1" height="1"/>',
-    '          <rect class="shirt" x="4" y="13" width="2" height="6"/><rect class="skin" x="4" y="19" width="2" height="2"/>',
-    '          <rect class="shirt" x="13" y="13" width="2" height="5"/><rect class="skin" x="13" y="18" width="2" height="2"/>',
-    '        </g>',
-    '        <g class="pose pose-stand">',
-    '          <rect class="pants" x="7" y="21" width="2" height="6"/>',
-    '          <rect class="pants" x="11" y="21" width="2" height="6"/>',
-    '          <rect class="ink" x="6" y="27" width="3" height="1"/>',
-    '          <rect class="ink" x="11" y="27" width="3" height="1"/>',
-    '          <rect class="shirt" x="6" y="13" width="6" height="8"/>',
-    '          <rect class="skin" x="6" y="6" width="6" height="7"/>',
-    '          <rect class="hair" x="6" y="6" width="6" height="2"/>',
-    '          <rect class="ink" x="7" y="9" width="1" height="1"/>',
-    '          <rect class="ink" x="10" y="9" width="1" height="1"/>',
-    '          <rect class="ink" x="8" y="11" width="2" height="1"/>',
-    '          <rect class="shirt" x="4" y="13" width="2" height="2"/>',
-    '          <rect class="shirt" x="4" y="10" width="2" height="3"/>',
-    '          <rect class="shirt" x="3" y="7" width="2" height="3"/>',
-    '          <rect class="skin" x="3" y="4" width="2" height="3"/>',
-    '          <rect class="shirt" x="12" y="13" width="2" height="2"/>',
-    '          <rect class="shirt" x="12" y="10" width="2" height="3"/>',
-    '          <rect class="shirt" x="13" y="7" width="2" height="3"/>',
-    '          <rect class="skin" x="13" y="4" width="2" height="3"/>',
-    '        </g>',
-    '        <g class="pose pose-walk">',
-    '          <rect class="pants" x="5" y="20" width="7" height="1"/>',
-    '          <rect class="pants leg-a" x="5" y="21" width="2" height="4"/>',
-    '          <rect class="ink leg-a" x="3" y="25" width="3" height="1"/>',
-    '          <rect class="pants leg-b" x="11" y="21" width="2" height="4"/>',
-    '          <rect class="ink leg-b" x="11" y="25" width="3" height="1"/>',
-    '          <rect class="shirt" x="6" y="13" width="6" height="7"/>',
-    '          <rect class="shirt" x="5" y="14" width="2" height="4"/>',
-    '          <rect class="shirt" x="11" y="14" width="2" height="4"/>',
-    '          <rect class="skin" x="6" y="6" width="6" height="7"/>',
-    '          <rect class="hair" x="6" y="6" width="6" height="2"/>',
-    '          <rect class="ink" x="8" y="9" width="1" height="1"/>',
-    '          <rect class="ink" x="7" y="11" width="1" height="1"/>',
-    '        </g>',
-    '        <g class="pose pose-legsup">',
-    '          <rect class="pants" x="8" y="18" width="5" height="3"/>',
-    '          <rect class="pants" x="12" y="17" width="4" height="3"/>',
-    '          <rect class="ink" x="14" y="16" width="2" height="2"/>',
-    '          <rect class="ink" x="15" y="19" width="2" height="2"/>',
-    '          <rect class="shirt" x="5" y="13" width="6" height="7"/>',
-    '          <rect class="shirt" x="4" y="14" width="2" height="4"/>',
-    '          <rect class="skin" x="4" y="18" width="2" height="1"/>',
-    '          <rect class="shirt" x="11" y="14" width="2" height="4"/>',
-    '          <rect class="skin" x="11" y="18" width="2" height="1"/>',
-    '          <g class="bob">',
-    '            <rect class="skin" x="4" y="6" width="6" height="7"/>',
-    '            <rect class="hair" x="4" y="6" width="6" height="2"/>',
-    '            <rect class="ink" x="8" y="9" width="1" height="1"/>',
-    '            <rect class="ink" x="7" y="11" width="2" height="1"/>',
-    '          </g>',
-    '        </g>',
-    '      </g>',
-    '      <g class="hit" id="cup" role="button" tabindex="0" aria-label="喝一杯" data-i18n-aria="cupLabel">',
-    '        <clipPath id="cupGlass"><polygon points="17.6,13.6 21.6,13.6 20.8,20 18.4,20"/></clipPath>',
-    '        <polygon class="cupbody" points="17.6,13.6 21.6,13.6 20.8,20 18.4,20"/>',
-    '        <g clip-path="url(#cupGlass)">',
-    '          <rect class="cupwater" id="cupWater" x="17.6" y="13.6" width="4" height="6.4"/>',
-    '        </g>',
-    '        <polygon class="cupshine" points="18.3,14.1 18.9,14.1 18.7,19.4 18.2,19.4"/>',
-    '        <polygon class="cuprim" points="17.6,13.6 21.6,13.6 21.6,14.2 17.6,14.2"/>',
-    '      </g>',
-    '    </svg>',
-    '    </span>',
-    '    <span class="chips">',
-    '      <span class="badge" id="badge">—</span>',
-    '    </span>',
-    '  </button>',
-    '  <button class="menu close" id="closeBtn" type="button" title="隐藏到托盘" aria-label="隐藏到托盘">✕</button>',
-    '  <button class="menu mini" id="miniBtn" type="button" title="收起到小杯排" aria-label="收起到小杯排" data-i18n-title="miniCollapse" data-i18n-aria="miniCollapse"><span></span></button>',
-    '  <button class="menu" id="menuBtn" type="button" title="设置" aria-label="设置" data-i18n-title="settings" data-i18n-aria="settings"><span></span><span></span><span></span></button>',
-    '  <div class="minibar" id="miniBar" hidden>',
-    '    <div class="minicups" id="miniCups"></div>',
-    '    <div class="miniacts">',
-    '      <button class="miniico" id="miniGear" type="button" title="设置" aria-label="设置" data-i18n-title="settings" data-i18n-aria="settings"><span></span><span></span><span></span></button>',
-    '      <button class="miniico plus" id="miniRestore" type="button" title="展开挂件" aria-label="展开挂件" data-i18n-title="miniExpand" data-i18n-aria="miniExpand">+</button>',
-    '    </div>',
-    '  </div>',
-    '</div>',
-    '<svg class="mdefs" width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">',
-    '  <defs><clipPath id="miniClip"><polygon points="3,2 21,2 18.5,24 5.5,24"/></clipPath></defs>',
-    '</svg>'
-  ].join('')
-
   var host = document.createElement('div')
   host.id = 'reminder4health-widget'
-  host.setAttribute('data-mode', 'boot')
   var shadow = host.attachShadow({ mode: 'open' })
-  shadow.innerHTML = TEMPLATE
+  shadow.append(document.getElementById('widget').content.cloneNode(true))
   document.body.appendChild(host)
 
   var stack = shadow.getElementById('stack')
   var pet = shadow.getElementById('pet')
-  var badge = shadow.getElementById('badge')
   var card = shadow.getElementById('card')
   var cupCard = shadow.getElementById('cupCard')
-  var menuBtn = shadow.getElementById('menuBtn')
-  var closeBtn = shadow.getElementById('closeBtn')
-  var miniBtn = shadow.getElementById('miniBtn')
   var miniBar = shadow.getElementById('miniBar')
+  var miniStart = shadow.getElementById('miniStart')
+  var miniBack = shadow.getElementById('miniBack')
   var miniCups = shadow.getElementById('miniCups')
   var miniRestore = shadow.getElementById('miniRestore')
   var miniGear = shadow.getElementById('miniGear')
   var chair = shadow.getElementById('chair')
   var pc = shadow.getElementById('pc')
   var cup = shadow.getElementById('cup')
-  var cupWater = shadow.getElementById('cupWater')
 
   var st = null
-  var mode = 'boot'
   var overlay = null          // 'card' | 'cup' | null
-  var posePin = null          // { name, until } local transition animation
   var hideTimer = null
   var lastFit = ''
   var fitTimer = null
-  var fitPromise = null      // 当前进行中的 fit Promise（含 debounce 与 resize）
+  var fitPending = false
   var fitBusy = false
-  var swallowPetClickUntil = 0
+  var panelVisible = false
+  var fullscreenQuiet = false
+  var pendingCup = null
+  var cupToken = null
   var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-  var ambientMinute = -1
-  var nextGestureAt = Date.now() + 180000 + Math.floor(Math.random() * 300001)
-  var riseTimers = []
-  var riseFrame = -1
-  var celebratingCup = false
-  var lastCupFull = false
-  var lastDueAt = null
-  var sittingSince = null
+  var nextGestureAt = Date.now() + animationRules.gestureDelay()
+  var sittingClock = createSittingClock()
+  var previousSitting
+  var companion = null, loading = false, followActive = false, unavailable = false
+  var followLocked = false
+  var canvas = shadow.getElementById('xiaoman')
+  var inputError = false
+  var gesture = '', lastSlump = '0', slump = 0
 
-  // 这些纯规则单独导出给测试；应用仍使用后端快照驱动。
-  var animationRules = {
-    slump: function (elapsed, interval) {
-      if (elapsed < interval * 1.5) return '0'
-      if (elapsed < interval * 2) return '1'
-      if (Math.floor(elapsed / 1000) % 45 < 4) return 'rub'
-      return '2'
-    },
-    night: function (hour) { return hour >= 19 || hour < 7 },
-    gestureDelay: function (random) { return 180000 + Math.floor(random() * 300001) }
+  function followError() {
+    inputError = true
+    if (st) renderControls()
+    syncCompanion()
   }
-  function gestureDelay() { return animationRules.gestureDelay(Math.random) }
+
+  function syncCompanion() {
+    if (!st) return
+    var rt = st.runtime
+    var show = !miniOn() && !document.hidden
+    if (show && !companion && !loading && !unavailable) {
+      loading = true
+      import('./xiaoman/animation.js').then(function (module) {
+        companion = module.createXiaoman(canvas)
+        syncCompanion()
+      }).catch(function (err) {
+        console.error('小满场景加载失败', err)
+        unavailable = true
+        host.setAttribute('data-unavailable', '')
+        renderControls()
+      }).finally(function () { loading = false })
+    }
+    if (!st.settings.followInput) inputError = false
+    var animate = show && !reducedMotion.matches && !fullscreenQuiet && !followLocked
+    var active = !!(companion && !unavailable && animate && st.settings.followInput &&
+      !inputError && rt.pcOn && !rt.offWork && !rt.away && !overlay)
+    if (companion && !unavailable) {
+      var useRegion = show && !overlay && !panelVisible && !pet.matches(':focus-within')
+      companion.sync(show, active, st, {
+        layout: useRegion ? [innerWidth, innerHeight, devicePixelRatio, st.settings.scale,
+          rt.pcOn, rt.away, st.settings.waterOn].join('/') : '',
+        animate: animate, night: animationRules.night(new Date().getHours()),
+        gesture: gesture, slump: slump
+      })
+      gesture = ''
+      host.setAttribute('data-xiaoman', '')
+    }
+    host.toggleAttribute('data-following', active)
+    if (active === followActive) return
+    followActive = active
+    invoke('follow_scene', { active: active }).catch(followError)
+  }
+  listen('paw-motion', function (event) {
+    if (followActive) companion.motion(event.payload)
+  })
+  listen('follow-error', followError)
+  listen('follow-locked', function (event) {
+    followLocked = event.payload
+    syncCompanion()
+  })
+  reducedMotion.addEventListener('change', syncCompanion)
+
   function clampInt(value, min, max, fallback) {
     var n = Number(value)
     if (!isFinite(n)) return fallback
@@ -566,6 +184,12 @@
   function t(key) {
     var dict = TEXT[langTag()] || TEXT.zh
     return dict[key] !== undefined ? dict[key] : TEXT.zh[key]
+  }
+
+  function withName(text) {
+    return text.replace('{name}', function () {
+      return st.settings.petName || (langTag() === 'zh' ? '小满' : 'Xiaoman')
+    })
   }
 
   function miniOn() {
@@ -621,7 +245,7 @@
     host.setAttribute('lang', langTag() === 'zh' ? 'zh-CN' : 'en')
     Array.prototype.forEach.call(shadow.querySelectorAll('[data-i18n]'), function (el) {
       var v = dict[el.getAttribute('data-i18n')]
-      if (typeof v === 'string') el.textContent = v
+      if (typeof v === 'string') el.textContent = withName(v)
     })
     Array.prototype.forEach.call(shadow.querySelectorAll('[data-i18n-title]'), function (el) {
       var v = dict[el.getAttribute('data-i18n-title')]
@@ -634,12 +258,6 @@
     Array.prototype.forEach.call(miniCups.children, function (node, i) {
       node.setAttribute('aria-label', t('cupN')(i + 1))
     })
-  }
-
-  function fmtDuration(ms) {
-    var m = Math.floor(ms / 60000)
-    var h = Math.floor(m / 60)
-    return h ? t('durHM')(h, m % 60) : t('durMin')(m)
   }
 
   function clockText(ts) {
@@ -655,40 +273,24 @@
 
   // ---------- 渲染 ----------
 
-  function setPose(next) {
-    mode = next
-    host.setAttribute('data-mode', next)
-  }
-
-  function syncOpenState() {
-    if (overlay) host.setAttribute('data-open', '')
-    else host.removeAttribute('data-open')
-  }
-
-  function paintCup() {
-    var level = 0
-    if (st.settings.waterOn) level = Math.min(1, st.day.waterMs / CUP_MS)
-    cupWater.style.transform = 'scaleY(' + level.toFixed(4) + ')'
-    cupWater.style.opacity = level <= 0.001 ? '0' : '1'
-  }
-
-  function renderBadge() {
+  function renderControls() {
     var rt = st.runtime
-    var text
-    if (rt.away || mode === 'away' || mode === 'leaving' || mode === 'returning') text = t('badgeLeave')
-    else if (!rt.pcOn || rt.offWork || mode === 'paused' || mode === 'boot' || mode === 'off') text = t('badgeOff')
-    else text = t('badgeWork')
-    badge.textContent = text
-
-    var now = Date.now()
-    var paused = rt.pausedUntil && now < rt.pausedUntil
+    var paused = rt.pausedUntil && Date.now() < rt.pausedUntil
+    chair.textContent = rt.away ? t('chairLabel') : (langTag() === 'zh' ? '离座' : 'Leave')
+    pc.textContent = t(rt.pcOn ? 'dayOff' : 'dayOn')
+    chair.hidden = !rt.pcOn
+    cup.hidden = !st.settings.waterOn
+    if (turn) return
     var title
-    if (rt.away) title = t('titleAway')
+    if (companion?.shifting) title = t('skip')
+    else if (rt.away) title = t('titleAway')
     else if (!rt.pcOn) title = rt.offWork ? t('titleOffWork') : t('titleOff')
     else if (paused) title = t('titlePaused')
     else if (rt.nextDueAt) title = t('titleNext')(clockText(rt.nextDueAt))
     else title = t('titleIdle')
-    pet.title = title + waterSuffix()
+    pet.title = withName(title) + waterSuffix() + '\n' + t('deskHint')
+    if (unavailable) pet.title = langTag() === 'zh' ? '三维显示不可用，可使用按钮' : '3D unavailable. Use the controls.'
+    else if (inputError) pet.title = langTag() === 'zh' ? '键鼠跟随不可用，请重新开启' : 'Input unavailable. Toggle follow to retry.'
   }
 
   function ensureCups(n) {
@@ -711,11 +313,17 @@
 
   function renderMini(now) {
     if (!miniOn()) return
+    var rt = st.runtime
+    miniStart.textContent = t(rt.pcOn ? 'dayOff' : 'dayOn')
+    miniStart.toggleAttribute('data-off', !rt.pcOn)
+    miniBack.hidden = !rt.pcOn || !rt.away || rt.autoAway
+    miniBack.textContent = t('miniBack')
+    miniCups.hidden = !rt.pcOn || !miniBack.hidden
     var goal = clampInt(st.settings.waterGoal, 1, 20, 8)
     ensureCups(goal)
     var level = st.settings.waterOn ? Math.min(1, st.day.waterMs / CUP_MS) : 0
     var grow = 1
-    if (st.day.fullSince) grow = 1 + Math.min(1, (now - st.day.fullSince) / GROW_MS)
+    if (st.day.fullSince) grow = 1 + Math.max(0, Math.min(1, (now - st.day.fullSince) / GROW_MS))
     var kids = miniCups.children
     for (var i = 0; i < kids.length; i++) {
       var b = kids[i]
@@ -735,140 +343,41 @@
     var rt = st.runtime
     var mini = miniOn()
 
-    if (mini && (overlay === 'card' || overlay === 'cup')) {
-      if (overlay === 'card') hideCard()
-      else hideCupCard()
+    if (!s.waterOn || !st.day.fullSince || !rt.pcOn || rt.away || mini) pendingCup = null
+    if (overlay === 'cup' && (!s.waterOn || !rt.pcOn || rt.away || mini || cupToken !== st.day.fullSince)) {
+      hideCupCard()
     }
+    if (overlay === 'card' && (mini || !rt.pcOn || rt.away || rt.pausedUntil > Date.now())) hideCard()
 
     host.toggleAttribute('data-mini', mini)
-    host.setAttribute('data-pc', rt.pcOn ? 'on' : 'off')
     miniBar.hidden = !mini
-    host.style.setProperty('--ui', clampInt(s.uiFont, 20, 48, 32) + 'px')
-    host.style.setProperty('--scale', String(Math.min(3, Math.max(0.5, Number(s.scale) || 1))))
-    host.style.setProperty('--bg-opacity', String(clampInt(s.bgOpacity, 0, 100, 50) / 100))
+    var scale = Math.min(3, Math.max(0.5, Number(s.scale) || 1))
+    host.style.setProperty('--scale', String(mini ? miniScale() : scale))
 
-    // × 按钮 tooltip 始终反映当前实际行为，避免“点了没退出”的错觉。
-    var closeKey = s.closeAction === 'quit' ? 'closeQuit' : 'closeHide'
-    closeBtn.title = t(closeKey)
-    closeBtn.setAttribute('aria-label', t(closeKey))
 
     applyLang()
-    paintCup()
+    shadow.getElementById('waterProgress').textContent = (langTag() === 'zh' ? '今日饮水  ' : 'Cups today  ') + st.day.drinks + ' / ' + s.waterGoal
     var now = Date.now()
-    var date = new Date(now)
-    if (ambientMinute !== date.getHours() * 60 + date.getMinutes()) {
-      ambientMinute = date.getHours() * 60 + date.getMinutes()
-      host.setAttribute('data-light', animationRules.night(date.getHours()) ? 'night' : 'day')
-    }
+    miniCups.style.setProperty('--water-color', s.waterColor)
     renderMini(now)
 
     var active = !mini && rt.pcOn && !rt.away && !rt.offWork && !document.hidden
     var paused = rt.pausedUntil && now < rt.pausedUntil
-    if (rt.nextDueAt && rt.nextDueAt !== lastDueAt) {
-      lastDueAt = rt.nextDueAt
-      // 开机、回来、确认或稍后提醒的新期限，都开启一轮连续在座；重启沿用期限恢复时长。
-      sittingSince = rt.nextDueAt - s.interval * 60000
-    }
-    if (!active || paused || !sittingSince) {
-      sittingSince = null
-      if (!active || paused) lastDueAt = null
-    }
-    if (!active || overlay) {
-      clearPose()
-      if (overlay !== 'card') riseFrame = -1
-    }
-    if (posePin && !active) posePin = null
-    var elapsed = sittingSince ? now - sittingSince : 0
-    // 未确认提醒不重置姿态；确认/回来通过新的 nextDueAt 回正。
-    host.setAttribute('data-slump', active && !paused ? animationRules.slump(elapsed, s.interval * 60000) : '0')
-    if (active && !overlay && !posePin && s.idleActions !== false && !reducedMotion.matches && now >= nextGestureAt) {
-      holdPose(Math.random() < 0.5 ? 'pen' : 'phone', 2400)
-      nextGestureAt = now + gestureDelay()
-    }
-    if (!active || overlay || s.idleActions === false || reducedMotion.matches) nextGestureAt = now + gestureDelay()
-
-    var cupFull = !!st.day.fullSince
-    if (overlay === 'cup' && cupFull && !lastCupFull && !mini) celebrateCup()
-    if (!cupFull || mini) {
-      celebratingCup = false
-      cup.classList.remove('celebrate')
-    }
-    lastCupFull = cupFull && overlay === 'cup'
-
-    var pose
-    if (mini) pose = 'sit'
-    else if (!rt.pcOn) pose = rt.offWork ? 'off' : 'boot'
-    else if (rt.away) pose = 'away'
-    else if (rt.pausedUntil && now < rt.pausedUntil) pose = 'paused'
-    else if (overlay === 'card') pose = 'stand'
-    else pose = 'sit'
-    if (riseTimers.length && (overlay !== 'card' || posePin || mini || document.hidden)) clearRise()
-    if (overlay !== 'card') riseFrame = -1
-    if (reducedMotion.matches && riseTimers.length) clearRise()
-    if (reducedMotion.matches && posePin && (posePin.name === 'pen' || posePin.name === 'phone')) posePin = null
-    if (riseFrame >= 0 && overlay === 'card' && !posePin) pose = riseFrame === 2 ? 'stand' : 'rising'
-    if (posePin && Date.now() < posePin.until) pose = posePin.name
-    else posePin = null
-    setPose(pose)
-
-    renderBadge()
+    var sitting = sittingClock(st, now)
+    var level = active && !paused ? animationRules.slump(sitting, s.interval * 60000, previousSitting) : '0'
+    previousSitting = sitting
+    slump = level === 'rub' ? 2 : Number(level)
+    if (active && !overlay && !reducedMotion.matches) {
+      if (level === 'rub' && level !== lastSlump) gesture = 'rub'
+      else if (s.idleActions && now >= nextGestureAt) {
+        gesture = Math.random() < .5 ? 'pen' : 'phone'
+        nextGestureAt = now + animationRules.gestureDelay()
+      }
+    } else nextGestureAt = now + animationRules.gestureDelay()
+    lastSlump = level
+    syncCompanion()
+    renderControls()
     fit()
-  }
-
-  function clearRise() {
-    riseTimers.forEach(clearTimeout)
-    riseTimers = []
-    riseFrame = -1
-  }
-
-  function clearPose() {
-    posePin = null
-    nextGestureAt = Date.now() + gestureDelay()
-  }
-
-  function celebrateCup() {
-    if (celebratingCup) return
-    celebratingCup = true
-    cup.classList.add('celebrate')
-    // 结束回调只清类，不再触发整场景重绘。
-    setTimeout(function () { cup.classList.remove('celebrate') }, 1100)
-  }
-
-  function playRise() {
-    clearPose()
-    clearRise()
-    if (reducedMotion.matches || document.hidden) return
-    riseFrame = 0
-    function next() {
-      if (!st || overlay !== 'card' || document.hidden || miniOn() || st.runtime.away) {
-        clearRise()
-        render()
-        return
-      }
-      if (riseFrame < 2) {
-        setPose('rising')
-        host.setAttribute('data-rise', String(riseFrame++))
-      } else {
-        riseFrame = 2
-        riseTimers = []
-        render()
-        return
-      }
-      riseTimers.push(setTimeout(next, 400))
-    }
-    next()
-  }
-
-  function holdPose(name, ms) {
-    clearPose()
-    if (document.hidden) return
-    posePin = { name: name, until: Date.now() + ms }
-    setPose(name)
-    renderBadge()
-    setTimeout(function () {
-      if (posePin && posePin.name === name) posePin = null
-      render()
-    }, ms + 30)
   }
 
   // ---------- 卡片 / 面板 ----------
@@ -876,11 +385,12 @@
   function showCard() {
     if (!st) return
     if (miniOn()) { playChime(); return }
-    if (overlay === 'panel') closePanel()
-    if (overlay === 'cup') hideCupCard()
+    if (overlay === 'cup') {
+      pendingCup = cupToken
+      hideCupCard()
+    }
     overlay = 'card'
     card.hidden = false
-    syncOpenState()
     card.classList.remove('show')
     void card.offsetWidth
     card.classList.add('show')
@@ -890,19 +400,22 @@
       hideTimer = null
       hideCard()
     }, AUTO_HIDE_MS)
+    gesture = 'stretch'
     render()
-    if (!reducedMotion.matches) playRise()
   }
 
   // 满杯轻量卡片：直接记录一杯或仅关掉本次提示；同一时刻只显示一张卡片
   function showCupCard() {
     if (!st) return
     if (miniOn()) { playChime(); return }
-    if (overlay === 'panel') closePanel()
-    if (overlay === 'card') hideCard()
+    if (!st.day.fullSince || !st.settings.waterOn || st.runtime.away || !st.runtime.pcOn) return
+    if (fullscreenQuiet || overlay === 'card') {
+      pendingCup = st.day.fullSince
+      return
+    }
+    cupToken = st.day.fullSince
     overlay = 'cup'
     cupCard.hidden = false
-    syncOpenState()
     cupCard.classList.remove('show')
     void cupCard.offsetWidth
     cupCard.classList.add('show')
@@ -911,10 +424,10 @@
   }
 
   function hideCupCard() {
+    cupToken = null
     cupCard.hidden = true
     cupCard.classList.remove('show')
     if (overlay === 'cup') overlay = null
-    syncOpenState()
     if (st) render()
   }
 
@@ -922,12 +435,20 @@
     if (hideTimer) { clearTimeout(hideTimer); hideTimer = null }
     card.hidden = true
     card.classList.remove('show')
-    if (overlay === 'card') overlay = null
-    syncOpenState()
+    if (overlay === 'card') {
+      overlay = null
+      var queued = pendingCup
+      pendingCup = null
+      if (queued && st && st.day.fullSince === queued && !miniOn()) {
+        showCupCard()
+        return
+      }
+    }
     if (st) render()
   }
 
   function closeOverlays() {
+    pendingCup = null
     hideCard()
     hideCupCard()
     closePanel()
@@ -952,10 +473,18 @@
 
   // ---------- 窗口尺寸：内容变化后请求后端调整（保持右下角锚点） ----------
 
+  function miniWidth() {
+    return 190 + clampInt(st.settings.waterGoal, 1, 20, 8) * 28
+  }
+
+  function miniScale() {
+    return Math.min(3, Math.max(0.5, Number(st.settings.scale) || 1),
+      Math.min(900, window.screen.availWidth || 900) / miniWidth())
+  }
+
   function miniWindowSize() {
-    var goal = st ? clampInt(st.settings.waterGoal, 1, 20, 8) : 8
-    var scale = st ? Math.min(3, Math.max(0.5, Number(st.settings.scale) || 1)) : 1
-    return [(84 + goal * 28) * scale, MINI_HEIGHT * scale]
+    var scale = miniScale()
+    return [Math.ceil(miniWidth() * scale), Math.ceil(MINI_HEIGHT * scale)]
   }
 
   function contentSize() {
@@ -967,63 +496,63 @@
       width = Math.max(width, node.getBoundingClientRect().width)
     }
     var height = stack.getBoundingClientRect().height
-    return [Math.ceil(width) + 16, Math.ceil(height) + 16]
+    // stack 已包含上下内边距。
+    return [Math.ceil(width) + 16, Math.ceil(height)]
   }
 
-  // fit 返回 Promise：合并高频调用并串行 resize；等待期间新的 fit 调用共享同一个 Promise
+  // 合并短时间内的布局请求。调整期间内容若有变化，完成后再量一次。
   function fit() {
-    if (!st) return Promise.resolve()
-    if (fitPromise) return fitPromise
-    fitPromise = new Promise(function (resolve) {
-      fitTimer = setTimeout(function () {
-        fitTimer = null
-        var size = (miniOn() && overlay !== 'panel') ? miniWindowSize() : contentSize()
-        var width = Math.min(900, Math.max(120, size[0]))
-        var height = Math.min(900, Math.max(60, size[1]))
-        var key = width + 'x' + height
-        if (key === lastFit) {
-          fitPromise = null
-          resolve()
-          return
-        }
-        fitBusy = true
-        invoke('resize_window', { width: width, height: height }).then(function () {
-          lastFit = key
-        }).catch(function (err) {
-          console.error('resize_window', err)
-        }).finally(function () {
-          fitBusy = false
-          fitPromise = null
-          resolve()
-          fit()
-        })
-      }, 100)
-    })
-    return fitPromise
+    if (!st || fitTimer !== null) return
+    if (fitBusy) {
+      fitPending = true
+      return
+    }
+    fitTimer = setTimeout(resizeToContent, 100)
   }
 
-  // ---------- 命令 ----------
+  async function resizeToContent() {
+    fitTimer = null
+    stack.style.transform = ''
+    var size = miniOn() ? miniWindowSize() : contentSize()
+    if (panelVisible && !overlay) {
+      var preview = Math.min(1, innerWidth / size[0], innerHeight / size[1])
+      stack.style.transformOrigin = 'right bottom'
+      stack.style.transform = 'scale(' + preview + ')'
+      return
+    }
+    var width = Math.min(900, Math.max(120, size[0]))
+    var height = Math.min(900, Math.max(60, size[1]))
+    var key = width + 'x' + height
+    if (key === lastFit) return
+    fitBusy = true
+    try {
+      await invoke('resize_window', { width, height })
+      lastFit = key
+    } catch (err) {
+      console.error('resize_window', err)
+    } finally {
+      fitBusy = false
+      if (fitPending) {
+        fitPending = false
+        fit()
+      }
+    }
+  }
 
+  // 命令完成后后端统一广播 state-changed，避免用返回值再次渲染相同快照。
   function call(command, args) {
-    return invoke(command, args || {}).then(function (snapshot) {
-      st = snapshot
-      render()
-      return snapshot
-    }).catch(function (err) {
+    invoke(command, args || {}).catch(function (err) {
       console.error(command, err)
     })
   }
 
   function toggleMini(on) {
-    lastFit = ''
-    call('set_mini', { mini: on }).then(function () {
-      lastFit = ''
-      fit()
-    })
+    call('set_mini', { mini: on })
   }
-
   window.addEventListener('pointerdown', unlockAudio, { once: true, capture: true })
-  window.addEventListener('resize', fit)
+  window.addEventListener('resize', function () { fit(); syncCompanion() })
+  pet.addEventListener('focusin', syncCompanion)
+  pet.addEventListener('focusout', function () { queueMicrotask(syncCompanion) })
 
   // ---------- 交互 ----------
 
@@ -1050,30 +579,102 @@
   })
 
   shadow.getElementById('cupDrink').addEventListener('click', function () {
+    if (!cupToken) return
+    var since = cupToken
     hideCupCard()
-    call('drink')
+    call('drink', { fullSince: since })
   })
   shadow.getElementById('cupGotIt').addEventListener('click', hideCupCard)
-  ;[menuBtn, miniGear].forEach(function (button) {
-    button.addEventListener('click', function (event) {
-      event.stopPropagation()
+  miniGear.addEventListener('click', openPanel)
+
+  // 使用系统菜单，靠近屏幕边缘或缩小挂件时也能完整展开。
+  var deskMenu
+  async function createDeskMenu() {
+    var api = window.__TAURI__.menu
+    var power = await api.MenuItem.new({ text: t('dayOn'), action: function () { activate('pc') } })
+    var away = await api.MenuItem.new({ text: t('away'), action: function () { activate('chair') } })
+    var week = await api.MenuItem.new({ text: t('week'), action: function () { invoke('open_summary').catch(console.error) } })
+    var settings = await api.MenuItem.new({ text: t('settings'), action: openPanel })
+    var reset = await api.MenuItem.new({ text: t('resetView'), action: function () {
+      if (companion) companion.setAngle(0, false)
+    } })
+    var mini = await api.MenuItem.new({ text: t('miniCollapse'), action: function () {
+      if (!st.settings.waterOn) return
+      closeOverlays()
+      toggleMini(!miniOn())
+    } })
+    var close = await api.MenuItem.new({ text: t('closeHide'), action: function () {
+      closeOverlays()
+      invoke('close_from_button').catch(console.error)
+    } })
+    var menu = await api.Menu.new({ items: [power, away, { item: 'Separator' }, week, settings, reset, mini, { item: 'Separator' }, close] })
+    return { menu, power, away, week, settings, reset, mini, close }
+  }
+
+  async function showDeskMenu() {
+    if (!st) return
+    try {
+      if (!deskMenu) deskMenu = createDeskMenu()
+      var items = await deskMenu
+      await Promise.all([
+        items.power.setText(t(st.runtime.pcOn ? 'dayOff' : 'dayOn')),
+        items.away.setText(t(st.runtime.away ? 'miniBack' : 'away')),
+        items.away.setEnabled(st.runtime.pcOn),
+        items.week.setText(t('week')),
+        items.settings.setText(t('settings')),
+        items.reset.setText(t('resetView')),
+        items.reset.setEnabled(!miniOn() && !!companion && companion.angle !== 0),
+        items.mini.setText(t(miniOn() ? 'miniExpand' : 'miniCollapse')),
+        items.mini.setEnabled(st.settings.waterOn),
+        items.close.setText(t(st.settings.closeAction === 'quit' ? 'closeQuit' : 'closeHide'))
+      ])
+      await items.menu.popup()
+    } catch (err) {
+      console.error('打开工位菜单失败', err)
       openPanel()
-    })
-  })
+    }
+  }
 
-  miniBtn.addEventListener('click', function (event) {
-    event.stopPropagation()
-    closeOverlays()
-    toggleMini(true)
+  // 右键按下时捕获指针，拖出窗口也能转。松手时区分菜单和旋转。
+  var turn = null
+  pet.addEventListener('pointerenter', function () {
+    if (st && !turn) renderControls()
   })
+  pet.addEventListener('contextmenu', function (event) {
+    event.preventDefault()
+    if (event.button !== 2 && !turn) showDeskMenu()
+  })
+  pet.addEventListener('pointerdown', function (event) {
+    if (event.button !== 2) return
+    pet.removeAttribute('title')
+    turn = { id: event.pointerId, x: event.clientX, angle: companion ? companion.angle : 0, moved: false }
+    pet.setPointerCapture(event.pointerId)
+  })
+  pet.addEventListener('pointermove', function (event) {
+    if (!turn || turn.id !== event.pointerId || !companion || !(event.buttons & 2)) return
+    var dx = event.clientX - turn.x
+    if (!turn.moved && Math.abs(dx) < 4) return
+    turn.moved = true
+    pet.style.cursor = 'ew-resize'
+    companion.setAngle(turn.angle - dx * 180 / Math.max(1, canvas.clientWidth), true)
+  })
+  function endTurn(event) {
+    if (!turn || turn.id !== event.pointerId) return
+    var moved = turn.moved
+    turn = null
+    pet.style.cursor = ''
+    if (moved) companion.setAngle(companion.angle, false)
+    else if (event.type === 'pointerup' && event.button === 2) showDeskMenu()
+  }
+  pet.addEventListener('pointerup', endTurn)
+  pet.addEventListener('pointercancel', endTurn)
+  pet.addEventListener('lostpointercapture', endTurn)
 
-  closeBtn.addEventListener('click', function (event) {
-    event.stopPropagation()
-    closeOverlays()
-    // 行为（隐藏/退出）由后端按设置决定；× 不假设结果。
-    invoke('close_from_button', {}).catch(function (err) {
-      console.error('close_from_button', err)
-    })
+  miniStart.addEventListener('click', function () { activate('pc') })
+  miniBack.addEventListener('click', function () { activate('chair') })
+  miniBar.addEventListener('contextmenu', function (event) {
+    event.preventDefault()
+    showDeskMenu()
   })
 
   miniRestore.addEventListener('click', function (event) {
@@ -1082,14 +683,19 @@
   })
 
   document.addEventListener('keydown', function (event) {
-    if (event.key !== 'Escape') return
-    if (overlay === 'card') hideCard()
-    if (overlay === 'cup') hideCupCard()
+    if (event.key === 'Escape' && !companion?.skipShift()) closeOverlays()
   })
 
   document.addEventListener('pointerdown', function (event) {
-    // 设置面板已改为独立窗口，主窗口不再处理面板外点击关闭。
+    var path = event.composedPath()
+    if (overlay && !path.includes(card) && !path.includes(cupCard) && !path.includes(pet)) closeOverlays()
   }, true)
+
+  pet.addEventListener('wheel', function (event) {
+    if (!st || !event.deltaY || miniOn()) return
+    event.preventDefault()
+    call('adjust_scale', { step: event.deltaY < 0 ? 1 : -1 })
+  }, { passive: false })
 
   // 窗口拖动：按下后移动超过 4px 才交给系统拖动；短按保留点击语义
   function bindWindowDrag(node, canStart) {
@@ -1102,84 +708,82 @@
       if (node.setPointerCapture) node.setPointerCapture(event.pointerId)
     })
     node.addEventListener('pointermove', function (event) {
-      if (!drag) return
+      if (!drag || event.pointerId !== drag.pointerId) return
+      if (!(event.buttons & 1)) { drag = null; return }
       if (Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) < 4) return
       drag = null
       appWindow.startDragging().catch(function (err) {
         console.error('start_dragging', err)
       })
     })
-    node.addEventListener('pointercancel', function () { drag = null })
-    return function getDrag() { return drag }
+    function release(event) {
+      if (drag && event.pointerId === drag.pointerId) drag = null
+    }
+    node.addEventListener('pointercancel', release)
+    node.addEventListener('lostpointercapture', release)
+    node.addEventListener('pointerup', function (event) {
+      if (!drag || event.pointerId !== drag.pointerId) return
+      var start = drag
+      release(event)
+      if (node !== pet || Math.abs(event.clientX - start.x) + Math.abs(event.clientY - start.y) >= 4) return
+      if (companion && !unavailable) {
+        if (companion.skipShift()) return
+        activate(companion.pick(start.x, start.y))
+      }
+    })
   }
 
-  var petDrag = bindWindowDrag(pet, function (event) {
-    return !(event.target.closest && event.target.closest('.hit'))
+  bindWindowDrag(pet, function (event) { return !event.target.closest('button') })
+
+  bindWindowDrag(miniBar, function (event) {
+    return !event.target.closest('button, .miniacts')
   })
 
-  pet.addEventListener('pointerup', function (event) {
-    var drag = petDrag()
-    if (!drag) return
-    if (event && Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) >= 4) return
-    if (Date.now() < swallowPetClickUntil) return
-    if (!st || !st.runtime.pcOn || st.runtime.away) return
-    closeOverlays()
-    holdPose('leaving', 1200)
-    call('away')
-  })
-
-  var miniDrag = bindWindowDrag(miniBar, function (event) {
-    return !(event.target.closest && (event.target.closest('.minicup') || event.target.closest('.miniacts')))
-  })
-  void miniDrag
-
-  ;[pc, chair, cup].forEach(function (node) {
-    node.addEventListener('pointerdown', function (event) { event.stopPropagation() })
-  })
-  pc.addEventListener('click', function (event) {
-    event.stopPropagation()
-    if (!st) return
-    closeOverlays()
-    call('power', { on: !st.runtime.pcOn })
-  })
-  chair.addEventListener('click', function (event) {
-    event.stopPropagation()
-    if (!st) return
-    if (!st.runtime.away) return
-    holdPose('returning', 1200)
-    call('back')
-  })
-  cup.addEventListener('click', function (event) {
-    event.stopPropagation()
-    if (!st || !st.settings.waterOn) return
-    cup.classList.remove('sip')
-    void cup.offsetWidth
-    cup.classList.add('sip')
-    if (st.runtime.pcOn && !st.runtime.away && !miniOn()) {
-      holdPose('sip', 1400)
+  function activate(target) {
+    if (!st || !target) return
+    if (target === 'pc') {
+      closeOverlays()
+      call('power', { on: !st.runtime.pcOn })
+    } else if (target === 'cup' && st.settings.waterOn) {
+      call('drink', { fullSince: st.day.fullSince || null })
+    } else if (target === 'chair' && st.runtime.away) {
+      call('back')
+    } else if ((target === 'pet' || target === 'chair') && st.runtime.pcOn && !st.runtime.away) {
+      closeOverlays()
+      call('away')
     }
-    call('drink')
-  })
+  }
   ;[pc, chair, cup].forEach(function (node) {
-    node.addEventListener('keydown', function (event) {
-      if (event.key !== 'Enter' && event.key !== ' ') return
-      event.preventDefault()
-      node.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
+    node.addEventListener('click', function () { activate(node.id) })
   })
-
-  // ---------- 后端事件 ----------
 
   function onTimerEvent(kind) {
     if (kind === 'Remind' || kind === 'RetryRemind') {
       showCard()
     } else if (kind === 'ReminderHide') {
       hideCard()
-      hideCupCard()
     } else if (kind === 'CupFull' || kind === 'CupRetry') {
       showCupCard()
     }
   }
+
+  listen('fullscreen-quiet', function (event) {
+    fullscreenQuiet = event.payload
+    syncCompanion()
+    if (fullscreenQuiet && overlay === 'cup') {
+      pendingCup = cupToken
+      hideCupCard()
+    } else if (!fullscreenQuiet && pendingCup && overlay !== 'card') {
+      pendingCup = null
+      showCupCard()
+    }
+  })
+
+  listen('settings-visible', function (event) {
+    panelVisible = event.payload
+    syncCompanion()
+    fit()
+  })
 
   listen('state-changed', function (event) {
     st = event.payload
@@ -1187,10 +791,7 @@
   })
 
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) {
-      clearPose()
-      render()
-    }
+    render()
   })
 
   listen('timer-event', function (event) {

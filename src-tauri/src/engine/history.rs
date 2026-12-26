@@ -35,7 +35,11 @@ fn local_date(now: i64) -> chrono::NaiveDate {
 }
 
 /// 本周（周一起）到今天的逐日记录；缺记录的天补零，今天的实时数据优先
-pub fn week_rows(today: chrono::NaiveDate, day: &DayState, history: &[DayRecord]) -> Vec<DayRecord> {
+pub fn week_rows(
+    today: chrono::NaiveDate,
+    day: &DayState,
+    history: &[DayRecord],
+) -> Vec<DayRecord> {
     let monday = today - Duration::days(i64::from(today.weekday().num_days_from_monday()));
     let mut rows = Vec::new();
     let mut cursor = monday;
@@ -102,10 +106,17 @@ pub struct HistoryReport {
     pub week: Vec<DayRecord>,
 }
 
-pub fn report(now: i64, day: &DayState, history: &[DayRecord], settings: &Settings) -> HistoryReport {
+pub fn report(
+    now: i64,
+    day: &DayState,
+    history: &[DayRecord],
+    settings: &Settings,
+) -> HistoryReport {
     let today = local_date(now);
     let week = week_rows(today, day, history);
-    let week_total_worked_ms = week.iter().map(|r| r.worked_ms).sum();
+    let week_total_worked_ms = week
+        .iter()
+        .fold(0_i64, |sum, row| sum.saturating_add(row.worked_ms.max(0)));
     HistoryReport {
         lang: match settings.lang {
             Lang::Zh => "zh".to_string(),
@@ -200,7 +211,10 @@ mod tests {
             .timestamp_millis();
         let settings = Settings::default();
         let day = day_state("2026-3-11", 8, 30_000);
-        let history = vec![record("2026-3-10", 8, 60_000), record("2026-3-9", 2, 90_000)];
+        let history = vec![
+            record("2026-3-10", 8, 60_000),
+            record("2026-3-9", 2, 90_000),
+        ];
         let report = report(now, &day, &history, &settings);
         // 周三 → 周一到今天共 3 行
         assert_eq!(report.week.len(), 3);

@@ -1,15 +1,40 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const vm = require('node:vm')
+const { animationRules: rules, createSittingClock } = require('../dist/xiaoman/rules.js')
 
-// 只隔离纯规则，不模拟应用运行；真实 UI 由 target 下的 CDP 脚本验证。
-const source = fs.readFileSync(require.resolve('../dist/main.js'), 'utf8')
-const start = source.indexOf('  var animationRules = {')
-const end = source.indexOf('  function gestureDelay()', start)
-assert.ok(start >= 0 && end > start, '找到动画规则定义')
-const rules = vm.runInNewContext(source.slice(start, end) + ';animationRules')
+test('忽略提醒后继续累计久坐，确认起身、离座和跨日才重新计算', () => {
+  const clock = createSittingClock()
+  const minute = 60000
+  const state = {
+    settings: { interval: 30 },
+    runtime: { pcOn: true, away: false, nextDueAt: 30 * minute },
+    day: { dayKey: '2026-3-10', workedMs: 0, standAcks: 0 }
+  }
+  assert.equal(clock(state, 0), 0)
+  state.runtime.nextDueAt = 72 * minute
+  state.day.workedMs = 45 * minute
+  assert.equal(rules.slump(clock(state, 45 * minute), 30 * minute), '1')
+  // 睡眠或休眠不会增加后端累计时长。
+  assert.equal(clock(state, 75 * minute), 45 * minute)
+  state.day.standAcks++
+  assert.equal(clock(state, 75 * minute), 0)
+  state.day.workedMs += minute
+  assert.equal(clock(state, 76 * minute), minute)
+  state.runtime.away = true
+  assert.equal(clock(state, 76 * minute), 0)
+  state.runtime.away = false
+  state.day.workedMs += minute
+  assert.equal(clock(state, 80 * minute), minute)
+  state.day = { dayKey: '2026-3-11', workedMs: 0, standAcks: 0 }
+  assert.equal(clock(state, 1440 * minute), 0)
+})
 
+test('两次快照跨过四秒的揉眼窗口时，动作仍会触发一次', () => {
+  const interval = 30 * 60000
+  const start = 2 * interval
+  assert.equal(rules.slump(start + 8000, interval, start - 7000), 'rub')
+  assert.equal(rules.slump(start + 23000, interval, start + 8000), '2')
+})
 test('久坐超过 1.5 倍提醒间隔才开始松懈', () => {
   const interval = 30 * 60000
   assert.equal(rules.slump(0, interval), '0')
@@ -26,6 +51,13 @@ test('久坐下沉并周期性揉眼，不持续动作', () => {
   assert.equal(rules.slump(interval * 2 + 4000, interval), '2')
   assert.equal(rules.slump(interval * 2 + 44999, interval), '2')
   assert.equal(rules.slump(interval * 2 + 45000, interval), 'rub')
+})
+
+test('非整周期的提醒间隔也从两倍间隔开始揉眼', () => {
+  const interval = 5 * 60000
+  assert.equal(rules.slump(2 * interval, interval), 'rub')
+  assert.equal(rules.slump(2 * interval + 4000, interval), '2')
+  assert.equal(rules.slump(2 * interval + 45000, interval), 'rub')
 })
 
 test('本地时间 19 点至次日 7 点使用夜间微调', () => {

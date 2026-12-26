@@ -8,10 +8,7 @@ pub const MAX_WIDTH: f64 = 900.0;
 pub const MIN_HEIGHT: f64 = 60.0;
 pub const MAX_HEIGHT: f64 = 900.0;
 
-/// One cup is 22px wide plus a 6px gap; the trailing action buttons and
-/// paddings add up to 84px. Keep in sync with `.minibar` in dist/main.js.
-/// 高度 88 为满杯 2 倍放大与呼吸动画留出空间。
-/// `scale` follows the 画面大小 setting, clamped to the same 0.5–3.0 range.
+/// 为放大的首尾杯、杯间距、两个操作按钮留出空间。与前端共用尺寸约定。
 pub fn mini_size(water_goal: u32, scale: f32) -> (f64, f64) {
     let goal = water_goal.clamp(1, 20);
     let scale = if scale.is_finite() {
@@ -19,14 +16,17 @@ pub fn mini_size(water_goal: u32, scale: f32) -> (f64, f64) {
     } else {
         1.0
     };
-    (
-        (84 + i64::from(goal) * 28) as f64 * scale,
-        MINI_HEIGHT * scale,
-    )
+    let width = 190.0 + f64::from(goal) * 28.0;
+    let scale = scale.min(MAX_WIDTH / width);
+    (width * scale, MINI_HEIGHT * scale)
 }
 
 pub fn clamp_size(width: f64, height: f64) -> (f64, f64) {
-    let width = if width.is_finite() { width } else { DEFAULT_WIDTH };
+    let width = if width.is_finite() {
+        width
+    } else {
+        DEFAULT_WIDTH
+    };
     let height = if height.is_finite() {
         height
     } else {
@@ -38,15 +38,19 @@ pub fn clamp_size(width: f64, height: f64) -> (f64, f64) {
     )
 }
 
-/// New top-left keeping the bottom-right corner fixed.
-pub fn anchored_position(
-    pos: (i32, i32),
-    old: (u32, u32),
-    new: (u32, u32),
-) -> (i32, i32) {
+/// 在工作区坐标中保留左、上贴边，否则保持右下角。
+pub fn anchored_position(pos: (i32, i32), old: (u32, u32), new: (u32, u32)) -> (i32, i32) {
     (
-        pos.0 + old.0 as i32 - new.0 as i32,
-        pos.1 + old.1 as i32 - new.1 as i32,
+        if pos.0 == 0 {
+            0
+        } else {
+            pos.0 + old.0 as i32 - new.0 as i32
+        },
+        if pos.1 == 0 {
+            0
+        } else {
+            pos.1 + old.1 as i32 - new.1 as i32
+        },
     )
 }
 
@@ -158,20 +162,29 @@ mod tests {
 
     #[test]
     fn mini_size_follows_goal_and_stays_within_caps() {
-        assert_eq!(mini_size(8, 1.0), (308.0, 88.0));
-        assert_eq!(mini_size(1, 1.0), (112.0, 88.0));
-        assert_eq!(mini_size(20, 1.0), (644.0, 88.0));
-        assert_eq!(mini_size(99, 1.0), (644.0, 88.0));
-        assert_eq!(mini_size(0, 1.0), (112.0, 88.0));
+        assert_eq!(mini_size(8, 1.0), (414.0, 88.0));
+        assert_eq!(mini_size(0, 1.0), mini_size(1, 1.0));
+        assert_eq!(mini_size(99, 1.0), mini_size(20, 1.0));
     }
 
     #[test]
     fn mini_size_applies_clamped_scale() {
-        assert_eq!(mini_size(8, 0.5), (154.0, 44.0));
-        assert_eq!(mini_size(8, 3.0), (924.0, 264.0));
-        assert_eq!(mini_size(8, 9.0), (924.0, 264.0));
-        assert_eq!(mini_size(8, 0.1), (154.0, 44.0));
-        assert_eq!(mini_size(8, f32::NAN), (308.0, 88.0));
+        assert_eq!(mini_size(8, 0.1), (207.0, 44.0));
+        assert_eq!(mini_size(8, f32::NAN), (414.0, 88.0));
+        for goal in [1, 8, 20] {
+            let (w, h) = mini_size(goal, 3.0);
+            assert!(w <= MAX_WIDTH);
+            assert!((w / h - (190.0 + f64::from(goal) * 28.0) / 88.0).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn resize_keeps_snapped_edges() {
+        let resize = |pos| anchored_position(pos, (268, 271), (748, 645));
+        assert_eq!(resize((0, 0)), (0, 0));
+        assert_eq!(resize((1652, 0)), (1172, 0));
+        assert_eq!(resize((0, 809)), (0, 435));
+        assert_eq!(resize((1652, 809)), (1172, 435));
     }
 
     #[test]
@@ -179,7 +192,10 @@ mod tests {
         assert_eq!(clamp_size(360.0, 400.0), (360.0, 400.0));
         assert_eq!(clamp_size(10.0, 10.0), (MIN_WIDTH, MIN_HEIGHT));
         assert_eq!(clamp_size(5000.0, 5000.0), (MAX_WIDTH, MAX_HEIGHT));
-        assert_eq!(clamp_size(f64::NAN, f64::INFINITY), (DEFAULT_WIDTH, DEFAULT_HEIGHT));
+        assert_eq!(
+            clamp_size(f64::NAN, f64::INFINITY),
+            (DEFAULT_WIDTH, DEFAULT_HEIGHT)
+        );
     }
 
     #[test]
@@ -231,10 +247,7 @@ mod tests {
     #[test]
     fn clamp_corner_pulls_corner_into_work_area() {
         // Corner 96px past the right edge and 91px below the work area.
-        assert_eq!(
-            clamp_corner((2656, 1531), (0, 0, 2560, 1440)),
-            (2560, 1440)
-        );
+        assert_eq!(clamp_corner((2656, 1531), (0, 0, 2560, 1440)), (2560, 1440));
     }
 
     #[test]

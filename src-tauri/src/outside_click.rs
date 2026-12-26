@@ -1,20 +1,21 @@
 //! 设置面板外点击关闭：低级鼠标钩子判断真实按下位置，非失焦、非移动。
-//! setup 时在主线程一次性安装；回调里只在设置窗口可见时判断并隐藏。
+//! 只在设置面板打开时监听，隐藏后立即解除。
 
 #[cfg(windows)]
 mod imp {
     use std::cell::RefCell;
 
     use tauri::{AppHandle, Manager};
-    use windows_sys::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows_sys::Win32::Foundation::{LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetWindowRect, SetWindowsHookExW, MSLLHOOKSTRUCT,
-        WH_MOUSE_LL, WM_LBUTTONDOWN, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_RBUTTONDOWN,
+        CallNextHookEx, GetWindowRect, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK,
+        MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN,
+        WM_RBUTTONDOWN,
     };
 
     thread_local! {
-        static APP: RefCell<Option<AppHandle>> = const { RefCell::new(None) };
+        static HOOK: RefCell<Option<(HHOOK, AppHandle)>> = const { RefCell::new(None) };
     }
 
     /// 判断点击是否落在设置面板外。直接用窗口矩形而非 WindowFromPoint：
@@ -44,31 +45,48 @@ mod imp {
             )
         {
             let info = &*(lparam as *const MSLLHOOKSTRUCT);
-            APP.with(|cell| {
-                if let Some(app) = cell.borrow().as_ref() {
-                    if clicked_outside(info.pt, app) {
-                        if let Some(w) = app.get_webview_window("settings") {
-                            let _ = w.hide();
-                        }
-                    }
+            // 隐藏面板时会解除钩子，先释放线程局部借用。
+            let app = HOOK.with(|slot| slot.borrow().as_ref().map(|(_, app)| app.clone()));
+            if let Some(app) = app {
+                if clicked_outside(info.pt, &app) {
+                    let _ = crate::app::close_settings(app);
                 }
-            });
+            }
         }
         CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
     }
 
-    /// 主线程（setup）调用一次：保存句柄并安装全局鼠标钩子。失败仅静默降级。
-    pub fn init(app: &AppHandle) {
-        APP.with(|cell| *cell.borrow_mut() = Some(app.clone()));
-        unsafe {
-            let instance: HINSTANCE = GetModuleHandleW(std::ptr::null());
-            SetWindowsHookExW(WH_MOUSE_LL, Some(hook_proc), instance, 0);
-        }
+    pub fn watch(app: &AppHandle, visible: bool) {
+        let target = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            HOOK.with(|slot| {
+                if !visible {
+                    if let Some((hook, _)) = slot.take() {
+                        unsafe {
+                            UnhookWindowsHookEx(hook);
+                        }
+                    }
+                } else if slot.borrow().is_none() {
+                    // 钩子必须在有消息循环的窗口线程上安装和移除。
+                    let hook = unsafe {
+                        SetWindowsHookExW(
+                            WH_MOUSE_LL,
+                            Some(hook_proc),
+                            GetModuleHandleW(std::ptr::null()),
+                            0,
+                        )
+                    };
+                    if !hook.is_null() {
+                        slot.replace(Some((hook, target)));
+                    }
+                }
+            });
+        });
     }
 }
 
 #[cfg(windows)]
-pub use imp::init;
+pub use imp::watch;
 
 #[cfg(not(windows))]
-pub fn init(_: &tauri::AppHandle) {}
+pub fn watch(_: &tauri::AppHandle, _: bool) {}

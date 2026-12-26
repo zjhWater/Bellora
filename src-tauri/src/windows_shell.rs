@@ -124,7 +124,8 @@ impl Balloon {
             nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
             nid.hWnd = hwnd;
             nid.uID = 1;
-            nid.uFlags = NIF_MESSAGE | NIF_TIP | NIF_STATE | if icon.is_null() { 0 } else { NIF_ICON };
+            nid.uFlags =
+                NIF_MESSAGE | NIF_TIP | NIF_STATE | if icon.is_null() { 0 } else { NIF_ICON };
             nid.uCallbackMessage = WM_APP + 1;
             nid.hIcon = icon;
             nid.dwState = NIS_HIDDEN;
@@ -133,14 +134,16 @@ impl Balloon {
             if Shell_NotifyIconW(NIM_ADD, &nid) == 0 {
                 return None;
             }
-            Some(Self { hwnd: hwnd as isize })
+            Some(Self {
+                hwnd: hwnd as isize,
+            })
         }
     }
 
     /// 发一条气泡；标题/正文过长会被截断。
     pub fn show(&self, title: &str, body: &str) {
         use windows_sys::Win32::UI::Shell::{
-            Shell_NotifyIconW, NIF_INFO, NIM_MODIFY, NIIF_INFO, NIIF_NOSOUND, NOTIFYICONDATAW,
+            Shell_NotifyIconW, NIF_INFO, NIIF_INFO, NIIF_NOSOUND, NIM_MODIFY, NOTIFYICONDATAW,
         };
 
         unsafe {

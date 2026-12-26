@@ -5,3 +5,19 @@ node_modules
 *.tmp
 /.claude/
 /prototypes/
+
+# 本地环境、签名材料与运行存档
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+state.json
+state.lock
+state.json.corrupt-*
+Reminder4Health-state.json*
+Reminder4Health-state.lock
+*.log
+Thumbs.db
+.DS_Store

@@ -1,6 +1,6 @@
 use chrono::{Datelike, Local, TimeZone};
 
-use super::state::{DayState, InputActivity, PersistedState, Settings};
+use super::state::{DayState, InputActivity, PersistedState, Phase, Settings};
 
 pub const SEGMENT_LIMIT_MS: i64 = 120_000;
 pub const CUP_MS: i64 = 60 * 60 * 1000;
@@ -36,53 +36,54 @@ pub fn tick_with_desktop(
     fullscreen: bool,
 ) -> Vec<DesktopEvent> {
     let enabled = timer.state.settings.fullscreen_dnd && fullscreen;
-    let was_enabled = timer.fullscreen;
     timer.fullscreen = enabled;
     let mut output = Vec::new();
     if !enabled {
         // 退出勿扰：先照常推进一轮，再按记住的待提醒各补发一次（不重复弹同一张卡）。
-        let deferred_stand = was_enabled && timer.deferred_stand;
-        let deferred_cup = was_enabled && timer.deferred_cup;
-        timer.deferred_stand = false;
-        timer.deferred_cup = false;
         output.extend(
             timer
                 .tick_with_input(now, input)
                 .into_iter()
                 .map(DesktopEvent::Event),
         );
-        if deferred_cup
+        if timer.deferred_cup
+            && timer.cup_active()
             && timer.state.day.full_since.is_some()
-            && !output.iter().any(|event| {
-                matches!(event, DesktopEvent::Event(Event::CupFull | Event::CupRetry))
-            })
+            && !output
+                .iter()
+                .any(|event| matches!(event, DesktopEvent::Event(Event::CupFull | Event::CupRetry)))
         {
             output.push(DesktopEvent::Event(Event::CupFull));
         }
-        if deferred_stand
-            && timer.phase == Phase::Idle
+        if timer.cup_active() {
+            timer.deferred_cup = false;
+        }
+        if timer.deferred_stand
+            && timer.state.runtime.phase == Phase::Idle
             && !output.iter().any(|event| {
                 matches!(
                     event,
-                    DesktopEvent::Event(
-                        Event::Remind | Event::RetryRemind | Event::ReminderHide
-                    )
+                    DesktopEvent::Event(Event::Remind | Event::RetryRemind | Event::ReminderHide)
                 )
             })
             && timer.reminder_active(now)
             && !timer.state.runtime.mini
         {
-            timer.phase = Phase::Shown { shown_at: now };
+            timer.state.runtime.phase = Phase::Shown { shown_at: now };
             timer.state.runtime.next_due_at = None;
             output.push(DesktopEvent::Event(Event::Remind));
         }
+        timer.deferred_stand = false;
         return output;
     }
 
     // 勿扰期间先挂起阶段，再复用累计/满杯检测；到期只记 Quiet，不弹卡。
-    if timer.phase != Phase::Idle {
+    if matches!(
+        timer.state.runtime.phase,
+        Phase::Shown { .. } | Phase::RetryShown { .. }
+    ) {
         timer.deferred_stand = true;
-        timer.phase = Phase::Idle;
+        timer.state.runtime.phase = Phase::Idle;
         output.push(DesktopEvent::Event(Event::ReminderHide));
     }
     for event in timer.tick_with_input(now, input) {
@@ -96,10 +97,16 @@ pub fn tick_with_desktop(
     }
     if timer.reminder_active(now)
         && !timer.state.runtime.mini
-        && timer.state.runtime.next_due_at.is_some_and(|due| now >= due)
+        && (timer
+            .state
+            .runtime
+            .next_due_at
+            .is_some_and(|due| now >= due)
+            || matches!(timer.state.runtime.phase, Phase::WaitingRetry { retry_at } if now >= retry_at))
         && !timer.deferred_stand
     {
         timer.deferred_stand = true;
+        timer.state.runtime.phase = Phase::Idle;
         output.push(DesktopEvent::QuietStand);
     }
     output
@@ -126,14 +133,6 @@ impl Event {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Phase {
-    Idle,
-    Shown { shown_at: i64 },
-    WaitingRetry { retry_at: i64 },
-    RetryShown { shown_at: i64 },
-}
-
 pub fn now_ms() -> i64 {
     Local::now().timestamp_millis()
 }
@@ -157,9 +156,8 @@ fn end_of_day(now: i64) -> Option<i64> {
 
 pub struct Timer {
     state: PersistedState,
-    phase: Phase,
-    cup_retried: bool,
     last_tick: Option<i64>,
+    locked: bool,
     fullscreen: bool,
     deferred_stand: bool,
     deferred_cup: bool,
@@ -168,21 +166,39 @@ pub struct Timer {
 impl Timer {
     pub fn new(mut state: PersistedState, now: i64) -> Self {
         state.settings.normalize();
+        // 存档可能来自较旧版本或手动编辑，不让无效的离座标记影响下一次上班。
+        state.runtime.away &= state.runtime.pc_on;
+        state.runtime.auto_away &= state.runtime.away;
+        state.day.water_ms = state.day.water_ms.max(0);
+        state.day.worked_ms = state.day.worked_ms.max(0);
         let mut timer = Self {
             state,
-            phase: Phase::Idle,
-            cup_retried: false,
             last_tick: None,
+            locked: false,
             fullscreen: false,
             deferred_stand: false,
             deferred_cup: false,
         };
         timer.ensure_day(now);
+        timer.state.runtime.mini &= timer.state.settings.water_on;
+        timer.dismiss_lost_card();
+        // 旧存档可能只存下空期限，恢复时从完整间隔重新开始。
+        if timer.reminder_active(now)
+            && timer.state.runtime.phase == Phase::Idle
+            && timer.state.runtime.next_due_at.is_none()
+        {
+            timer.state.runtime.next_due_at = Some(now + timer.interval_ms());
+        }
         timer
     }
 
     pub fn snapshot(&self) -> PersistedState {
         self.state.clone()
+    }
+
+    /// 持有应用锁时直接借用，只有跨线程发送快照才需要复制历史记录。
+    pub fn state(&self) -> &PersistedState {
+        &self.state
     }
 
     pub fn settings(&self) -> &Settings {
@@ -205,14 +221,15 @@ impl Timer {
             );
         }
         self.state.day = DayState::fresh(key);
+        self.last_tick = None;
         self.state.runtime.pc_on = false;
         self.state.runtime.away = false;
         self.state.runtime.auto_away = false;
         self.state.runtime.off_work = false;
         self.state.runtime.paused_until = None;
         self.state.runtime.next_due_at = None;
-        self.phase = Phase::Idle;
-        self.cup_retried = false;
+        self.state.runtime.phase = Phase::Idle;
+        self.state.runtime.cup_retried = false;
         self.deferred_stand = false;
         self.deferred_cup = false;
         true
@@ -231,8 +248,13 @@ impl Timer {
 
     pub fn tick_with_input(&mut self, now: i64, activity: Option<InputActivity>) -> Vec<Event> {
         // 先处理跨天，避免旧的输入状态重新激活已收工的挂件。
-        self.ensure_day(now);
         let mut events = Vec::new();
+        if let Some(input) = activity {
+            self.locked = input.locked;
+        }
+        if self.ensure_day(now) {
+            return events;
+        }
         if self.state.runtime.pc_on {
             if let Some(input) = activity {
                 let idle = self.state.settings.smart_away
@@ -247,17 +269,18 @@ impl Timer {
                 }
             }
         }
-        events.extend(self.tick(now));
+        self.accumulate(now);
+        self.check_cup(now, &mut events);
+        self.advance_reminder(now, &mut events);
         events
     }
 
     pub fn tick(&mut self, now: i64) -> Vec<Event> {
-        let mut events = Vec::new();
-        if self.ensure_day(now) {
-            self.last_tick = None;
-            return events;
-        }
+        self.tick_with_input(now, None)
+    }
 
+    // 计时条件变化前，按旧状态结算到用户操作的时刻。
+    fn accumulate(&mut self, now: i64) {
         if let Some(prev) = self.last_tick {
             let dt = now - prev;
             if dt > 0
@@ -265,32 +288,55 @@ impl Timer {
                 && self.state.runtime.pc_on
                 && !self.state.runtime.away
             {
-                self.state.day.worked_ms += dt;
+                self.state.day.worked_ms = self.state.day.worked_ms.saturating_add(dt);
                 if self.state.settings.water_on && !self.state.runtime.off_work {
-                    self.state.day.water_ms += dt;
+                    self.state.day.water_ms = self.state.day.water_ms.saturating_add(dt);
                 }
             }
         }
         self.last_tick = Some(now);
+    }
 
-        self.check_cup(now, &mut events);
-        self.advance_reminder(now, &mut events);
-        events
+    // 重启或收起后已没有可操作的卡片，仍保留原定重试。
+    fn dismiss_lost_card(&mut self) {
+        let interval = self.interval_ms();
+        let rt = &mut self.state.runtime;
+        match rt.phase {
+            Phase::Shown { shown_at } => {
+                rt.phase = Phase::WaitingRetry {
+                    retry_at: shown_at.saturating_add(REMIND_ACK_WINDOW_MS + REMIND_RETRY_DELAY_MS),
+                };
+                rt.next_due_at = None;
+            }
+            Phase::RetryShown { shown_at } => {
+                rt.phase = Phase::Idle;
+                rt.next_due_at = Some(shown_at.saturating_add(REMIND_ACK_WINDOW_MS + interval));
+            }
+            _ => {}
+        }
+    }
+
+    fn cup_active(&self) -> bool {
+        let rt = &self.state.runtime;
+        self.state.settings.water_on
+            && rt.pc_on
+            && !rt.away
+            && !(rt.mini && self.state.day.drinks >= self.state.settings.water_goal)
     }
 
     fn check_cup(&mut self, now: i64, events: &mut Vec<Event>) {
-        if !self.state.settings.water_on || !self.state.runtime.pc_on || self.state.runtime.away {
+        if !self.cup_active() {
             return;
         }
         if self.state.day.full_since.is_none() && self.state.day.water_ms >= CUP_MS {
             self.state.day.full_since = Some(now);
-            self.cup_retried = false;
+            self.state.runtime.cup_retried = false;
             events.push(Event::CupFull);
             return;
         }
         if let Some(since) = self.state.day.full_since {
-            if !self.cup_retried && now - since >= CUP_RETRY_DELAY_MS {
-                self.cup_retried = true;
+            if !self.state.runtime.cup_retried && now.saturating_sub(since) >= CUP_RETRY_DELAY_MS {
+                self.state.runtime.cup_retried = true;
                 events.push(Event::CupRetry);
             }
         }
@@ -300,9 +346,12 @@ impl Timer {
         if self.fullscreen {
             return;
         }
-        if !self.reminder_active(now) || self.state.runtime.mini {
-            if self.phase != Phase::Idle {
-                self.phase = Phase::Idle;
+        if self.state.runtime.mini {
+            return;
+        }
+        if !self.reminder_active(now) {
+            if self.state.runtime.phase != Phase::Idle {
+                self.state.runtime.phase = Phase::Idle;
                 events.push(Event::ReminderHide);
             }
             return;
@@ -310,26 +359,28 @@ impl Timer {
 
         for _ in 0..8 {
             let interval = self.interval_ms();
-            match self.phase {
+            match self.state.runtime.phase {
                 Phase::Idle => {
                     let Some(due) = self.state.runtime.next_due_at else {
+                        // 勿扰期间切换迷你模式可能取消一条待补发的提醒。
+                        self.state.runtime.next_due_at = Some(now + interval);
                         break;
                     };
                     if now < due {
                         break;
                     }
-                    if now - due > MISSED_QUIET_MS {
+                    if now.saturating_sub(due) > MISSED_QUIET_MS {
                         self.state.runtime.next_due_at = Some(now + interval);
                         break;
                     }
-                    self.phase = Phase::Shown { shown_at: now };
+                    self.state.runtime.phase = Phase::Shown { shown_at: now };
                     events.push(Event::Remind);
                 }
                 Phase::Shown { shown_at } => {
                     if now - shown_at < REMIND_ACK_WINDOW_MS {
                         break;
                     }
-                    self.phase = Phase::WaitingRetry {
+                    self.state.runtime.phase = Phase::WaitingRetry {
                         retry_at: shown_at + REMIND_ACK_WINDOW_MS + REMIND_RETRY_DELAY_MS,
                     };
                     self.state.runtime.next_due_at = None;
@@ -339,14 +390,19 @@ impl Timer {
                     if now < retry_at {
                         break;
                     }
-                    self.phase = Phase::RetryShown { shown_at: retry_at };
+                    if now.saturating_sub(retry_at) > MISSED_QUIET_MS {
+                        self.state.runtime.phase = Phase::Idle;
+                        self.state.runtime.next_due_at = Some(now + interval);
+                        break;
+                    }
+                    self.state.runtime.phase = Phase::RetryShown { shown_at: now };
                     events.push(Event::RetryRemind);
                 }
                 Phase::RetryShown { shown_at } => {
                     if now - shown_at < REMIND_ACK_WINDOW_MS {
                         break;
                     }
-                    self.phase = Phase::Idle;
+                    self.state.runtime.phase = Phase::Idle;
                     events.push(Event::ReminderHide);
                     self.state.runtime.next_due_at = Some(now + interval);
                 }
@@ -356,27 +412,24 @@ impl Timer {
 
     pub fn power(&mut self, on: bool, now: i64) -> Vec<Event> {
         self.ensure_day(now);
+        if self.state.runtime.pc_on == on {
+            return Vec::new();
+        }
+        self.accumulate(now);
+        self.deferred_cup = false;
+        self.deferred_stand = false;
         self.state.runtime.auto_away = false;
         let mut events = Vec::new();
         let interval = self.interval_ms();
         if on {
-            if !self.state.runtime.pc_on {
-                self.state.day.drinks = 0;
-                self.state.day.water_ms = 0;
-                self.state.day.worked_ms = 0;
-                self.state.day.full_since = None;
-                self.cup_retried = false;
-            }
             let rt = &mut self.state.runtime;
             rt.pc_on = true;
             rt.away = false;
             rt.off_work = false;
-            rt.paused_until = None;
-            rt.next_due_at = Some(now + interval);
-            self.phase = Phase::Idle;
-            self.last_tick = Some(now);
+            self.state.runtime.next_due_at = self.reminder_active(now).then_some(now + interval);
+            self.state.runtime.phase = Phase::Idle;
         } else {
-            if self.phase != Phase::Idle {
+            if self.state.runtime.phase != Phase::Idle {
                 events.push(Event::ReminderHide);
             }
             let rt = &mut self.state.runtime;
@@ -384,57 +437,68 @@ impl Timer {
             rt.away = false;
             rt.off_work = true;
             rt.next_due_at = None;
-            self.phase = Phase::Idle;
-            self.last_tick = Some(now);
+            self.state.runtime.phase = Phase::Idle;
         }
         events
     }
 
     pub fn set_away(&mut self, away: bool, now: i64) -> Vec<Event> {
         self.ensure_day(now);
+        if !self.state.runtime.pc_on || self.state.runtime.away == away {
+            return Vec::new();
+        }
+        self.accumulate(now);
+        self.deferred_stand = false;
         self.state.runtime.auto_away = false;
         let mut events = Vec::new();
         let interval = self.interval_ms();
         if away {
-            if self.phase != Phase::Idle {
+            if self.state.runtime.phase != Phase::Idle {
                 events.push(Event::ReminderHide);
             }
-            self.phase = Phase::Idle;
+            self.state.runtime.phase = Phase::Idle;
             self.state.runtime.away = true;
             self.state.runtime.next_due_at = None;
         } else {
             self.state.runtime.away = false;
-            if self.state.runtime.pc_on && !self.state.runtime.off_work {
+            if self.reminder_active(now) {
                 self.state.runtime.next_due_at = Some(now + interval);
-                self.phase = Phase::Idle;
+                self.state.runtime.phase = Phase::Idle;
             }
         }
-        self.last_tick = Some(now);
         events
     }
 
     pub fn drink(&mut self, now: i64) -> Vec<Event> {
         self.ensure_day(now);
-        self.state.day.drinks += 1;
+        self.record_drinks(self.state.day.drinks.saturating_add(1), now);
+        Vec::new()
+    }
+
+    fn record_drinks(&mut self, count: u32, now: i64) {
+        self.accumulate(now);
+        self.state.day.drinks = count;
         self.state.day.water_ms = 0;
         self.state.day.full_since = None;
-        self.cup_retried = false;
+        self.state.runtime.cup_retried = false;
         self.deferred_cup = false;
+    }
+
+    /// 过期卡片和通知不能重复记账。
+    pub fn drink_full(&mut self, since: i64, now: i64) -> Vec<Event> {
+        self.ensure_day(now);
+        if self.state.day.full_since == Some(since) && self.state.settings.water_on {
+            return self.drink(now);
+        }
         Vec::new()
     }
 
     pub fn drink_to(&mut self, cup: u32, now: i64) -> Vec<Event> {
         self.ensure_day(now);
         let goal = self.state.settings.water_goal;
-        let target = cup.clamp(1, goal);
+        let target = cup.min(goal);
         if target > self.state.day.drinks {
-            self.state.day.drinks = target;
-            self.state.day.water_ms = 0;
-            self.state.day.full_since = None;
-            self.state.day.stand_acks = 0;
-            self.cup_retried = false;
-            self.deferred_cup = false;
-            self.deferred_cup = false;
+            self.record_drinks(target, now);
         }
         Vec::new()
     }
@@ -442,14 +506,14 @@ impl Timer {
     pub fn ack(&mut self, now: i64) -> Vec<Event> {
         self.ensure_day(now);
         let mut events = Vec::new();
-        if self.phase != Phase::Idle {
-            self.state.day.stand_acks += 1;
+        if self.state.runtime.phase != Phase::Idle {
+            self.state.day.stand_acks = self.state.day.stand_acks.saturating_add(1);
         }
         self.deferred_stand = false;
-        if self.phase != Phase::Idle {
+        if self.state.runtime.phase != Phase::Idle {
             events.push(Event::ReminderHide);
         }
-        self.phase = Phase::Idle;
+        self.state.runtime.phase = Phase::Idle;
         if self.reminder_active(now) {
             self.state.runtime.next_due_at = Some(now + self.interval_ms());
         }
@@ -459,10 +523,11 @@ impl Timer {
     pub fn snooze(&mut self, now: i64) -> Vec<Event> {
         self.ensure_day(now);
         let mut events = Vec::new();
-        if self.phase != Phase::Idle {
+        if self.state.runtime.phase != Phase::Idle {
             events.push(Event::ReminderHide);
         }
-        self.phase = Phase::Idle;
+        self.deferred_stand = false;
+        self.state.runtime.phase = Phase::Idle;
         self.state.runtime.next_due_at = Some(now + SNOOZE_MS);
         events
     }
@@ -470,10 +535,11 @@ impl Timer {
     pub fn pause_today(&mut self, now: i64) -> Vec<Event> {
         self.ensure_day(now);
         let mut events = Vec::new();
-        if self.phase != Phase::Idle {
+        if self.state.runtime.phase != Phase::Idle {
             events.push(Event::ReminderHide);
         }
-        self.phase = Phase::Idle;
+        self.state.runtime.phase = Phase::Idle;
+        self.deferred_stand = false;
         self.state.runtime.paused_until = end_of_day(now).or(Some(now + 86_400_000));
         self.state.runtime.next_due_at = None;
         events
@@ -483,7 +549,7 @@ impl Timer {
         self.ensure_day(now);
         self.state.runtime.paused_until = None;
         if self.reminder_active(now) {
-            self.phase = Phase::Idle;
+            self.state.runtime.phase = Phase::Idle;
             self.state.runtime.next_due_at = Some(now + self.interval_ms());
         }
         Vec::new()
@@ -492,25 +558,35 @@ impl Timer {
     pub fn update_settings(&mut self, mut settings: Settings, now: i64) -> Vec<Event> {
         self.ensure_day(now);
         let old_interval = self.state.settings.interval;
+        let disabled_idle = self.state.settings.smart_away && !settings.smart_away;
+        if self.state.settings.water_on != settings.water_on {
+            self.accumulate(now);
+        }
         settings.normalize();
         self.state.settings = settings;
         if !self.state.settings.water_on {
+            self.deferred_cup = false;
             self.state.runtime.mini = false;
         }
-        if !self.state.settings.smart_away && self.state.runtime.auto_away {
+        if disabled_idle && !self.locked && self.state.runtime.auto_away {
             return self.set_away(false, now);
         }
         if self.state.settings.interval != old_interval
             && self.reminder_active(now)
-            && self.phase == Phase::Idle
+            && self.state.runtime.phase == Phase::Idle
         {
+            self.deferred_stand = false;
             self.state.runtime.next_due_at = Some(now + self.interval_ms());
         }
         Vec::new()
     }
 
     pub fn set_mini(&mut self, mini: bool) {
-        self.state.runtime.mini = mini;
+        self.state.runtime.mini = mini && self.state.settings.water_on;
+        if self.state.runtime.mini {
+            self.deferred_stand = false;
+            self.dismiss_lost_card();
+        }
     }
 
     pub fn set_pos(&mut self, pos: super::state::Pos) {
@@ -536,6 +612,123 @@ mod tests {
         timer.update_settings(settings, now);
         timer.power(true, now);
         timer
+    }
+
+    #[test]
+    fn out_of_range_saved_timestamps_do_not_stop_reminders() {
+        let t = at(10, 9, 0);
+        let mut state = powered(t, Settings::default()).snapshot();
+        state.runtime.next_due_at = Some(i64::MIN);
+        state.day.full_since = Some(i64::MIN);
+        state.day.water_ms = CUP_MS;
+        let mut timer = Timer::new(state, t);
+        assert_eq!(timer.tick(t), vec![Event::CupRetry]);
+        assert_eq!(
+            timer.state().runtime.next_due_at,
+            Some(t + timer.interval_ms())
+        );
+    }
+
+    #[test]
+    fn invalid_durations_and_inconsistent_breaks_are_repaired_on_load() {
+        let t = at(10, 9, 0);
+        let mut state = Timer::new(PersistedState::default(), t).snapshot();
+        state.day.water_ms = -1;
+        state.day.worked_ms = -1;
+        state.runtime.away = true;
+        state.runtime.auto_away = true;
+        let timer = Timer::new(state, t);
+        assert_eq!(timer.state().day.water_ms, 0);
+        assert_eq!(timer.state().day.worked_ms, 0);
+        assert!(!timer.state().runtime.away);
+        assert!(!timer.state().runtime.auto_away);
+    }
+
+    #[test]
+    fn manual_break_accounts_for_the_last_partial_second() {
+        let t = at(10, 9, 0);
+        let mut timer = powered(t, Settings::default());
+        timer.tick(t + 1_000);
+        timer.set_away(true, t + 1_350);
+        timer.set_away(false, t + 8_000);
+        timer.tick(t + 9_000);
+        assert_eq!(timer.snapshot().day.worked_ms, 2_350);
+        assert_eq!(timer.snapshot().day.water_ms, 2_350);
+    }
+
+    #[test]
+    fn water_resets_at_the_click_not_the_previous_tick() {
+        let t = at(10, 9, 0);
+        let mut timer = powered(t, Settings::default());
+        timer.drink(t + 400);
+        timer.tick(t + 1_000);
+        assert_eq!(timer.snapshot().day.water_ms, 600);
+        timer.drink_to(3, t + 1_900);
+        timer.tick(t + 2_000);
+        assert_eq!(timer.snapshot().day.water_ms, 100);
+        assert_eq!(timer.snapshot().day.worked_ms, 2_000);
+    }
+
+    #[test]
+    fn water_switch_splits_a_tick_without_affecting_work() {
+        let t = at(10, 9, 0);
+        let mut timer = powered(t, Settings::default());
+        let mut settings = timer.settings().clone();
+        settings.water_on = false;
+        timer.update_settings(settings, t + 200);
+        timer.tick(t + 1_000);
+        timer.update_settings(Settings::default(), t + 1_700);
+        timer.tick(t + 2_000);
+        assert_eq!(timer.snapshot().day.worked_ms, 2_000);
+        assert_eq!(timer.snapshot().day.water_ms, 500);
+    }
+
+    #[test]
+    fn stale_break_commands_and_invalid_cup_do_nothing() {
+        let t = at(10, 9, 0);
+        let mut timer = powered(t, Settings::default());
+        let original = timer.snapshot();
+        timer.drink_to(0, t + 100);
+        timer.set_away(false, t + 200);
+        assert_eq!(timer.snapshot().day, original.day);
+        assert_eq!(timer.snapshot().runtime, original.runtime);
+        timer.power(false, t + 300);
+        timer.set_away(true, t + 400);
+        assert!(!timer.snapshot().runtime.away);
+    }
+
+    #[test]
+    fn pause_today_survives_clocking_back_in() {
+        let t = at(10, 9, 0);
+        let mut timer = powered(t, Settings::default());
+        timer.pause_today(t);
+        timer.power(false, t + 1_000);
+        timer.power(true, t + 2_000);
+        assert_eq!(timer.snapshot().runtime.paused_until, end_of_day(t));
+        assert_eq!(timer.snapshot().runtime.next_due_at, None);
+        assert!(timer.tick(t + 2_000 + timer.interval_ms()).is_empty());
+        timer.tick(at(11, 0, 0));
+        assert_eq!(timer.snapshot().runtime.paused_until, None);
+    }
+
+    #[test]
+    fn unrelated_settings_change_does_not_resume_a_locked_session() {
+        let t = at(10, 9, 0);
+        let settings = Settings {
+            smart_away: false,
+            ..Settings::default()
+        };
+        let mut timer = powered(t, settings.clone());
+        timer.tick_with_input(t + 1_000, input(0, true));
+        timer.update_settings(
+            Settings {
+                volume: 20,
+                ..settings
+            },
+            t + 1_300,
+        );
+        assert!(timer.snapshot().runtime.auto_away);
+        assert!(timer.snapshot().runtime.away);
     }
 
     #[test]
@@ -768,24 +961,25 @@ mod tests {
     }
 
     #[test]
-    fn power_off_keeps_totals_and_same_day_power_on_clears_them() {
+    fn same_day_shifts_keep_totals_and_exclude_time_off() {
         let t0 = at(10, 9, 0);
         let mut timer = powered(t0, Settings::default());
         timer.tick(t0 + 60_000);
         let worked = timer.snapshot().day.worked_ms;
         assert_eq!(worked, 60_000);
 
-        timer.power(false, t0 + 60_000);
+        timer.power(false, t0 + 60_350);
         let snapshot = timer.snapshot();
-        assert_eq!(snapshot.day.worked_ms, worked);
+        assert_eq!(snapshot.day.worked_ms, worked + 350);
         assert!(snapshot.runtime.off_work);
         timer.tick(t0 + 180_000);
-        assert_eq!(timer.snapshot().day.worked_ms, worked);
+        assert_eq!(timer.snapshot().day.worked_ms, worked + 350);
 
         timer.power(true, t0 + 240_000);
+        timer.tick(t0 + 241_000);
         let snapshot = timer.snapshot();
-        assert_eq!(snapshot.day.worked_ms, 0);
-        assert_eq!(snapshot.day.water_ms, 0);
+        assert_eq!(snapshot.day.worked_ms, worked + 1_350);
+        assert_eq!(snapshot.day.water_ms, worked + 1_350);
         assert_eq!(snapshot.day.drinks, 0);
         assert!(snapshot.runtime.pc_on);
         assert!(!snapshot.runtime.off_work);
@@ -1181,10 +1375,7 @@ mod tests {
             desktop(&mut timer, due + 1_000, true),
             vec![Event::ReminderHide]
         );
-        assert_eq!(
-            desktop(&mut timer, due + 2_000, false),
-            vec![Event::Remind]
-        );
+        assert_eq!(desktop(&mut timer, due + 2_000, false), vec![Event::Remind]);
     }
 
     #[test]
@@ -1238,6 +1429,122 @@ mod tests {
         assert_eq!(
             timer.snapshot().runtime.next_due_at,
             Some(t0 + 2_000 + 30 * 60_000)
+        );
+    }
+
+    #[test]
+    fn waiting_retry_survives_restart_and_mini_and_skips_stale_retry() {
+        let t0 = at(10, 9, 0);
+        let due = t0 + 30 * 60_000;
+        let hide = due + REMIND_ACK_WINDOW_MS;
+        let retry = hide + REMIND_RETRY_DELAY_MS;
+        let mut timer = powered(t0, Settings::default());
+        timer.tick(due);
+        timer.tick(hide);
+        let json = serde_json::to_string(&timer.snapshot()).unwrap();
+        let restore = || Timer::new(serde_json::from_str(&json).unwrap(), hide + 1);
+        let mut resumed = restore();
+        assert_eq!(resumed.tick(retry), [Event::RetryRemind]);
+        timer.set_mini(true);
+        timer.tick(hide + 1);
+        timer.set_mini(false);
+        assert_eq!(timer.tick(retry), [Event::RetryRemind]);
+        let mut late = restore();
+        let now = retry + MISSED_QUIET_MS + 1;
+        assert!(late.tick(now).is_empty());
+        assert_eq!(late.snapshot().runtime.next_due_at, Some(now + 30 * 60_000));
+    }
+
+    #[test]
+    fn legacy_missing_deadline_and_invalid_mini_recover() {
+        let start = at(10, 9, 0);
+        let mut state = powered(start, Settings::default()).snapshot();
+        state.settings.water_on = false;
+        state.runtime.mini = true;
+        state.runtime.next_due_at = None;
+        let mut timer = Timer::new(state, start);
+        timer.set_mini(true);
+        assert!(!timer.snapshot().runtime.mini);
+        assert_eq!(timer.tick(start + 30 * 60_000), [Event::Remind]);
+    }
+
+    #[test]
+    fn mini_drink_preserves_stands_and_stops_at_goal() {
+        let start = at(10, 9, 0);
+        let mut timer = powered(start, Settings::default());
+        let due = start + 30 * 60_000;
+        timer.tick(due);
+        timer.ack(due);
+        timer.set_mini(true);
+        timer.drink_to(8, due);
+        assert_eq!(timer.snapshot().day.stand_acks, 1);
+        for minute in 1..=71 {
+            assert!(timer.tick(due + minute * 60_000).is_empty());
+        }
+        timer.power(false, at(10, 11, 0));
+        timer.power(true, at(10, 12, 0));
+        assert_eq!(timer.snapshot().day.stand_acks, 1);
+        assert_eq!(timer.snapshot().day.drinks, 8);
+    }
+
+    #[test]
+    fn cup_retry_and_actions_are_idempotent_across_restart() {
+        let start = at(10, 9, 0);
+        let mut timer = powered(start, Settings::default());
+        timer.set_mini(true);
+        for minute in 1..70 {
+            timer.tick(start + minute * 60_000);
+        }
+        let now = start + 70 * 60_000;
+        assert_eq!(timer.tick(now), [Event::CupRetry]);
+        let mut timer = Timer::new(timer.snapshot(), now + 1);
+        assert!(timer.tick(now + 2).is_empty());
+        let token = timer.snapshot().day.full_since.unwrap();
+        timer.drink_full(token - 1, now + 3);
+        assert_eq!(timer.snapshot().day.drinks, 0);
+        timer.drink_full(token, now + 4);
+        timer.drink_full(token, now + 5);
+        assert_eq!(timer.snapshot().day.drinks, 1);
+    }
+
+    #[test]
+    fn deferred_reminders_recheck_lock_and_new_sitting_interval() {
+        let start = at(10, 9, 0);
+        let mut state = powered(start, Settings::default()).snapshot();
+        state.day.water_ms = CUP_MS;
+        let now = start + 30 * 60_000;
+        let mut timer = Timer::new(state, now);
+        let quiet = tick_with_desktop(&mut timer, now, None, true);
+        assert!(quiet.contains(&DesktopEvent::QuietCup));
+        assert!(quiet.contains(&DesktopEvent::QuietStand));
+        assert!(tick_with_desktop(&mut timer, now + 1, input(0, true), false).is_empty());
+        assert_eq!(
+            tick_with_desktop(&mut timer, now + 2, input(0, false), false),
+            [DesktopEvent::Event(Event::CupFull)]
+        );
+        assert_eq!(
+            timer.snapshot().runtime.next_due_at,
+            Some(now + 2 + 30 * 60_000)
+        );
+    }
+
+    #[test]
+    fn switching_to_mini_during_deferred_retry_rearms_on_expand() {
+        let start = at(10, 9, 0);
+        let mut timer = powered(start, Settings::default());
+        let due = start + 30 * 60_000;
+        timer.tick(due);
+        timer.tick(due + REMIND_ACK_WINDOW_MS);
+        let retry = due + REMIND_ACK_WINDOW_MS + REMIND_RETRY_DELAY_MS;
+        desktop(&mut timer, retry, true);
+        timer.set_mini(true);
+        desktop(&mut timer, retry + 1000, false);
+        timer.set_mini(false);
+        let back = retry + 2000;
+        assert!(desktop(&mut timer, back, false).is_empty());
+        assert_eq!(
+            desktop(&mut timer, back + 30 * 60_000, false),
+            [Event::Remind]
         );
     }
 
