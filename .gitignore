@@ -1,7 +1,10 @@
+# 编译产物、生成的配置和本地依赖
 /target
 /src-tauri/target
 /src-tauri/gen
 node_modules
+
+# 临时文件、个人工具配置与原型
 *.tmp
 /.claude/
 /prototypes/
