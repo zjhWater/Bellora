@@ -3,7 +3,7 @@ name = "reminder4health"
 version = "2.1.0"
 edition = "2021"
 description = "Desktop stand-up and water reminder"
-license = "MIT"
+license-file = "../LICENSE"
 repository = "https://github.com/zjhWater/Reminder4Health"
 
 [lib]

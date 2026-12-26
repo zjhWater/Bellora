@@ -69,6 +69,10 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
+    "resources": {
+      "../LICENSE": "LICENSE.txt",
+      "../dist/vendor/THREE-LICENSE.txt": "THREE-LICENSE.txt"
+    },
     "category": "Utility",
     "shortDescription": "Stand-up and water reminder",
     "longDescription": "Xiaoman is a 3D desktop companion for Windows with stand-up reminders, a water log and a weekly summary.",
