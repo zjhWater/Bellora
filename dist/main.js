@@ -1,3 +1,4 @@
+import { appearance, petName, portrait } from './xiaoman/catalog.js'
 import { animationRules, createSittingClock } from './xiaoman/rules.js'
 
 // 主挂件负责窗口、交互和提醒，计时与存档由 Rust 管理。
@@ -188,7 +189,7 @@ import { animationRules, createSittingClock } from './xiaoman/rules.js'
 
   function withName(text) {
     return text.replace('{name}', function () {
-      return st.settings.petName || (langTag() === 'zh' ? '小满' : 'Xiaoman')
+      return petName(st.settings,langTag())
     })
   }
 
@@ -242,6 +243,9 @@ import { animationRules, createSittingClock } from './xiaoman/rules.js'
 
   function applyLang() {
     var dict = TEXT[langTag()] || TEXT.zh
+    var avatar = card.querySelector('img')
+    var image = portrait(appearance(st.settings.appearance).pet)
+    if (avatar.getAttribute('src') !== image) avatar.src = image
     host.setAttribute('lang', langTag() === 'zh' ? 'zh-CN' : 'en')
     Array.prototype.forEach.call(shadow.querySelectorAll('[data-i18n]'), function (el) {
       var v = dict[el.getAttribute('data-i18n')]
@@ -370,7 +374,8 @@ import { animationRules, createSittingClock } from './xiaoman/rules.js'
     if (active && !overlay && !reducedMotion.matches) {
       if (level === 'rub' && level !== lastSlump) gesture = 'rub'
       else if (s.idleActions && now >= nextGestureAt) {
-        gesture = Math.random() < .5 ? 'pen' : 'phone'
+        var moves = appearance(s.appearance).pet === 'xiaoman' ? ['pen', 'phone'] : ['signature', 'pen', 'instinct', 'phone']
+        gesture = moves[Math.floor(Math.random() * moves.length)]
         nextGestureAt = now + animationRules.gestureDelay()
       }
     } else nextGestureAt = now + animationRules.gestureDelay()

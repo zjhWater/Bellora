@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <title>设置 / Settings</title>
   <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="showroom.css">
   <style>
     :lang(en) .zh, :lang(zh) .en { display:none }
     header div { min-width:0; overflow-wrap:anywhere }
@@ -24,11 +25,12 @@
   </style>
 </head>
 <body>
-  <main>
-    <header><img src="xiaoman.svg" alt=""><div>
+  <main id="settingsHome">
+    <header><img id="avatar" src="xiaoman.svg" alt=""><div>
       <h1 id="deskTitle">小满的工位</h1>
       <p id="hint"></p>
     </div></header>
+    <button type="button" id="openStudio"><strong class="zh">伙伴与工位</strong><strong class="en">Desk studio</strong><span id="lookLabel"></span></button>
     <div class="stat" id="statWork"><span id="lWork">今日工作</span><b id="statWorkVal">0 分钟</b></div>
     <div class="row"><button class="ghost" id="resumeBtn" hidden>恢复提醒</button></div>
     <h2><span class="zh">桌面陪伴</span><span class="en">Companion</span></h2>
@@ -42,7 +44,7 @@
       <label class="field"><span id="lFollow">小满 · 跨应用跟随</span><input id="fFollow" type="checkbox"></label>
       <p class="hint" id="lFollowHint">开工后，小满跟随其他应用里的键鼠动作。只在本机处理，不保存输入内容。</p>
       <label class="field"><span id="lIdleActions">随机小动作</span><input id="fIdleActions" type="checkbox"></label>
-      <p class="hint" id="lIdleActionsHint">工作中每隔 3–8 分钟转笔或看一眼手机；尊重减少动态效果设置</p>
+      <p class="hint" id="lIdleActionsHint">工作中每隔 3–8 分钟转笔、看手机或做招牌动作，遵循系统的减少动态效果设置</p>
       <label class="field"><span id="lScale">画面大小</span><input id="fScale" type="range" min="50" max="300" step="5"><em class="scaleval" id="fScaleVal">100%</em></label>
     </section>
     <h2><span class="zh">喝水与起身</span><span class="en">Water & breaks</span></h2>
@@ -76,6 +78,7 @@
     </section>
     <p id="saveError" role="alert" hidden></p>
   </main>
-  <script src="settings.js"></script>
+  <main id="studio" hidden></main>
+  <script type="module" src="settings.js"></script>
 </body>
 </html>

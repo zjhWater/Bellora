@@ -1,37 +1,50 @@
-import { V, tau, sweep } from './math.js'
-import { createScene } from './scene.js'
-import { createModel } from './model.js'
+import { instinctDuration } from './animals/instinct.js'
+import { createStage } from './stage.js'
+import { V, sweep } from './math.js'
+import { appearance } from './catalog.js'
 import { createPicker, createRegion } from './interaction.js'
-import { createWork } from './actions/work.js'
-import { createDrink, sipDuration } from './actions/drink.js'
-import { createTravel, leaveDuration, returnDuration } from './actions/travel.js'
-import { shiftFrame, shiftPose, startDuration, stopDuration } from './actions/shift.js'
-import { createIdle } from './actions/idle.js'
+import { sipDuration } from './actions/drink.js'
+import { leaveDuration, returnDuration } from './actions/travel.js'
+import { startDuration, stopDuration } from './actions/shift.js'
+import { createQualityGovernor } from './quality.js'
 
-const { sin, cos, min, max } = Math
-const rad = Math.PI / 180
+const { cos, min } = Math
 export function createXiaoman(canvas) {
-  const desk = createScene(canvas)
-  const model = createModel(desk)
-  const { renderer, cam, scene, buttons, hip, mug, coaster, water, cupShadow } = desk
-  const { hem, eyes, lids, ears, moveTail } = model
-  const work = createWork(desk, model)
-  const idle = createIdle(desk, model)
-  const { drinkPose } = createDrink(desk, model)
-  const { travelPose, resetTravel } = createTravel(desk, model)
-  const { pick } = createPicker(desk, canvas)
+  const dpr=Number(globalThis.devicePixelRatio)
+  const maxRatio=Number.isFinite(dpr)&&dpr>0?min(dpr,1.5):1
+  const quality=createQualityGovernor(maxRatio,maxRatio)
+  const renderClock=()=>globalThis.performance?.now?.()??Date.now()
+  let stage, previous, desk, work, renderer, pick, snapshot, current = ''
+  function changeLook(settings) {
+    const look=appearance(settings.appearance)
+    const key=[look.pet,look.table,look.chair,look.computer].join('/')
+    if (key===current) return false
+    const next=createStage(canvas,renderer,look,stage)
+    previous=stage
+    stage=next
+    desk=stage.desk
+    work=stage.work
+    renderer=desk.renderer
+    pick=createPicker(desk,canvas).pick
+    current=key
+    updateRegion('')
+    lastScene=''
+    drinking=false; sipTime=0; action=''
+    return true
+  }
   const updateRegion = createRegion(canvas)
+  const sight=V(),front=V()
   let layout = ''
   let angle = Number(localStorage.getItem('xiaoman.angle')) % 360 || 0
   let rotating = false, viewFrame = 0
   let visible = false, following = false, animate = false, seated = false
   let wasAway = null, drinks = null, working = false, time = 0
   let shift = false, shiftTime = 0, clock = 0
-  let framing = 0
   let trip = '', tripTime = 0, drinking = false, sipTime = 0
-  let frame = 0, last = 0, action = '', age = 0, slump = 0, wasFull = false
+  let frame = 0, last = 0, action = '', age = 0, release = 0, slump = 0, wasFull = false, night = false
   let bounce = 1, lastScene = ''
-  let waterLevel = 0, sipLevel = 0
+  let waterLevel = 0, sipLevel = 0, settling = false, nextAction = ''
+  const releaseTime = () => action === 'signature' || action === 'stretch' ? .46 : .32
 
   // 只移动相机，避免拖动时重复推进骨骼和动作。松手后再更新桌面穿透范围。
   function setAngle(degrees, dragging) {
@@ -43,47 +56,21 @@ export function createXiaoman(canvas) {
     if (!viewFrame) viewFrame = requestAnimationFrame(drawView)
   }
 
-  function setLights(light, press = 0) {
-    const pulse = animate && (!light || trip === 'away') ? .72+.28*cos(clock*2.8) : 1
-    desk.setPower(light,pulse,press)
-  }
-
   function paint(){
    const w=canvas.clientWidth,h=canvas.clientHeight
-   if(!visible||!w||!h)return
-   const ratio=min(devicePixelRatio,1.5)
+   if(!visible||!w||!h||!stage)return
+   const ratio=quality.ratio
    if(canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio)){
      renderer.setPixelRatio(ratio)
      renderer.setSize(w,h,false)
    }
-   for(const cap of buttons){cap.position.y=.08;cap.material=cap.userData.rest}
-   const pose = shift ? shiftFrame(working,shiftTime) : null
-   framing = pose?.framing || 0
-   if (pose) {
-     trip = pose.trip
-     tripTime = pose.time
-   }
-   setLights(pose ? pose.light : Number(working),pose?.press)
-   model.mouth.visible=false
-   const typing = shift || trip || drinking ? 0 : work.input.rhythm
-   const { right, left } = work.livePose(time,typing,drinking)
-   if (trip) {
-     travelPose(right,left,trip,tripTime,pose?.wave,pose?.beat)
-     if (trip === 'away') desk.pelvis.visible=false
-   }
-   else if (pose) shiftPose(desk,model,pose,shiftTime,right,left)
-   else if (drinking) drinkPose(right,left,sipTime)
-   else {
-     idle.pose(right,left,action,age,slump)
-     mug.position.y = coaster.y + .105 * sin(Math.PI*bounce)
-   }
-   if (drinking) desk.fillCup(sipLevel * (1 - sweep(sipTime, 2.88, 3.54)))
-   if (!trip) moveTail(0,0,time,false,typing,sipTime/sipDuration)
-   hem.position.z=max(0,-hip.rotation.x)*.24
-   for(let i=0;i<eyes.length;i++){
-     ears[i].rotation.x=-.077+typing*.105*sin(time*tau*3.4+i)
-     lids[i].visible=eyes[i].scale.y<.15
-     eyes[i].visible=!lids[i].visible
+   const base={time,clock,working:settling||working,animate,action,age,night,
+     blend:1-sweep(release,0,releaseTime()),slump,bounce,state:snapshot}
+   if(settling)stage.pose(base)
+   else{
+     const view=stage.pose({...base,trip,tripTime,shift,shiftTime,drinking,sipTime,sipLevel})
+     trip=view.trip
+     tripTime=view.tripTime
    }
    drawView()
   }
@@ -93,28 +80,21 @@ export function createXiaoman(canvas) {
    viewFrame = 0
    const w=canvas.clientWidth,h=canvas.clientHeight
    if(!visible||!w||!h)return
-   const out=trip?sweep(trip==='return'?returnDuration-tripTime:tripTime,.12,1.64):0
-   const a=(-62+angle+16*out)*rad,el=.34-.1*out
-   // 扒椅和蹬腿时为身后伸直的尾巴留白，走远后回到完整的空工位。
-   const jump = trip === 'return' ? sweep(tripTime, .2, 2.05) - sweep(tripTime, 5.7, 8.12)
-     : trip === 'leave' ? sweep(tripTime, .65, 1.97) - sweep(tripTime, 3.41, 5.19) : 0
-   const center=V(0,1.77,.65).lerp(V(-.22,1.86,.1),out)
-   center.z -= 1.21 * jump
-   center.x += .44 * desk.chair.position.x * framing
-   center.y += .068 * framing
-   cam.position.copy(center).add(V(12*sin(a)*cos(el),12*sin(el),12*cos(a)*cos(el)))
-   cam.lookAt(center)
-   cam.top=2.56+.5*out+1.02*jump+.16*framing;cam.bottom=-cam.top;cam.right=cam.top*w/h;cam.left=-cam.right
-   cam.updateProjectionMatrix()
-   renderer.render(scene,cam)
+   stage.camera(angle,w/h)
+   const started=renderClock()
+   renderer.render(desk.scene,desk.cam)
+   if(quality.observe(renderClock()-started)){
+     renderer.setPixelRatio(quality.ratio)
+     renderer.setSize(w,h,false)
+   }
    updateRegion(shift || rotating || drinking || action || (trip && trip !== 'away') ? '' : layout)
   }
   function stopSip(){
    drinking=false;sipTime=0
-   mug.position.copy(coaster);mug.rotation.set(0,0,0)
+   desk.mug.position.copy(desk.coaster);desk.mug.rotation.set(0,0,0)
    desk.fillCup(waterLevel)
-   cupShadow.material.opacity=.43
-   resetTravel()
+   desk.cupShadow.material.opacity=.43
+   stage.resetTravel()
   }
 
   function tick(now) {
@@ -122,26 +102,36 @@ export function createXiaoman(canvas) {
     if (!visible || !animate) return
     frame = requestAnimationFrame(tick)
     clock = now / 1000
-    // 空工位只刷新呼吸灯，不重算骨骼和尾巴。
+    // 离座后仅在能看到屏幕时全速播放。为向内偏转的星轨副屏多留约 19 度。
     if (trip === 'away') {
-      if (now-last >= 100) {
+      const watching = working && desk.cam.getWorldDirection(sight).dot(desk.screen.getWorldDirection(front)) < .33
+      if (watching || now-last >= 100) {
         last=now
-        setLights(Number(working))
+        desk.setPower(Number(working),.72+.28*cos(clock*2.8),0)
+        desk.updateStation(snapshot,clock,0)
         drawView()
       }
       return
     }
-    const moving = shift || trip || drinking || action || bounce < 1
-    const input = work.input
-    const busy = moving || input.energy > .08 || input.travel < .4 || input.clickAge < .35 ||
-      (input.phase > 0 && input.phase < 1) || input.paws.some(p => p.age < .54)
-    if (now - last < (shift ? 15 : busy ? 30 : 96)) return
-    const dt = last ? min(.1,(now-last)/1000) : 0
+    // 用显示器的刷新时钟推进所有可见动作。后台恢复时不一次跨过抓握或落脚。
+    const dt = last ? min(.05,Math.max(0,(now-last)/1000)) : 0
     last = now
+    time += dt
     bounce = min(1, bounce + dt * 2)
-    if (shift) {
+    if (settling || !shift && !drinking && !trip) {
+      // 手中有道具时先收爪，保留队列中的下一拍，避免隔空按键。
+      if (settling || !action || !release || action === 'instinct') work.advance(dt)
+      if (action) {
+        age += dt
+        if (release > 0) release += dt
+        if (age >= (action === 'instinct' ? instinctDuration : 2.55) || release >= releaseTime()) {
+          action = ''
+          release = 0
+        }
+      }
+      if (settling && !action && work.resting()) ready()
+    } else if (shift) {
       shiftTime += dt
-      time = (time + dt) % 10
       if (shiftTime >= (working ? startDuration : stopDuration)) settle()
     } else if (drinking) {
       sipTime += dt
@@ -154,37 +144,53 @@ export function createXiaoman(canvas) {
       } else if (trip === 'return' && tripTime >= returnDuration) {
         trip = ''
         tripTime = 0
-        resetTravel()
+        stage.resetTravel()
       }
-    } else {
-      work.advance(dt)
-      time = (time + dt) % 10
-      if (action && (age += dt) >= 2.55) action = ''
     }
     paint()
   }
 
   function motion(m) {
     if (!following || shift || trip || drinking) return
-    // 用户开始操作时优先响应输入，空闲帧后从抬爪开始。
-    if (action) { action = ''; idle.hide() }
-    const now = performance.now()
-    if (now - last > 60) last = now - 32
+    // 新输入优先于还没开始的空闲动作。
+    nextAction = ''
+    settling = false
+    if (action && !release) release = Number.EPSILON
     work.motion(m)
   }
 
+  // 先沿原轨迹放开按键、收回道具，再从同一坐姿进入取杯、离座或下班。
+  function freeHands(next = '') {
+    work.release()
+    if (action && !release) release = Number.EPSILON
+    nextAction = next
+    settling = !!action || !work.resting()
+    if (!settling) ready()
+  }
+  function ready() {
+    settling = false
+    action = nextAction
+    age = release = 0
+    nextAction = ''
+  }
+
   function settle() {
+    nextAction = ''
+    settling = false
     shift = false
     shiftTime = 0
-    resetTravel()
+    stage.resetTravel()
     trip = seated ? '' : 'away'
     tripTime = seated ? 0 : leaveDuration
     bounce = 1
-    mug.position.copy(coaster)
+    desk.mug.position.copy(desk.coaster)
   }
 
   function skipShift() {
     if (!shift) return false
+    action = ''
+    stage.idle.hide()
+    work.reset()
     settle()
     paint()
     return true
@@ -192,18 +198,22 @@ export function createXiaoman(canvas) {
 
   function sync(show, active, state, options) {
     const rt = state.runtime, away = rt.away
+    snapshot = state
+    const swapped = changeLook(state.settings)
     const changed = wasAway !== away
-    const resume = show && visible && animate && options.animate
+    const resume = !swapped && show && visible && animate && options.animate
     const powerChanged = working !== rt.pcOn
     const wasSeated = seated
     const enabled = state.settings.waterOn
     const level = min(1, state.day.waterMs / 3600000)
     const full = enabled && !!state.day.fullSince
     const redraw = [show, active, rt.pcOn, away, enabled, options.animate, options.night,
-      options.slump, state.settings.waterColor, state.day.drinks, Math.floor(level * 100), full, options.layout].join('/')
+      options.slump, state.settings.waterColor, state.day.drinks, Math.floor(level * 100), full, options.layout, state.settings.waterGoal,
+      rt.nextDueAt,rt.pausedUntil,Math.floor(Date.now()/60000)].join('/')
     layout = options.layout
     if (!layout) updateRegion('')
-    if (!active && following || changed || powerChanged || !resume) work.reset()
+    if (!resume) work.reset()
+    else if (!active && following && !changed && !powerChanged) work.release()
     visible = show
     following = active
     working = rt.pcOn
@@ -220,29 +230,34 @@ export function createXiaoman(canvas) {
         trip = away ? 'leave' : 'return'
         tripTime = 0
       }
+      if (resume && wasSeated && !seated && (shift || trip === 'leave')) freeHands()
     } else if (enabled && !shift && !trip && !drinking && state.day.drinks > drinks) {
-      work.reset()
+      freeHands()
       sipLevel = waterLevel
       drinking = true
       sipTime = 0
     } else if (full && !wasFull && seated) bounce = 0
-    if (!animate || shift || trip || drinking || !seated) {
-      action = ''
-      idle.hide()
+    if (shift || trip || drinking || !animate || !seated) {
+      if (!settling) {
+        action = ''
+        stage.idle.hide()
+      }
     } else if (options.gesture && (options.gesture === 'stretch' || work.input.energy < .1 && !work.input.down)) {
-      action = options.gesture
-      age = 0
+      if (action !== options.gesture) freeHands(options.gesture)
     }
     slump = animate ? options.slump : 0
     wasFull = full
     wasAway = away
     drinks = state.day.drinks
-    mug.visible = cupShadow.visible = enabled
-    water.material.color.set(state.settings.waterColor)
+    desk.mug.visible = desk.cupShadow.visible = enabled
+    desk.water.material.color.set(state.settings.waterColor)
     waterLevel = level
     if (!drinking) desk.fillCup(level)
-    desk.hemi.color.setHex(options.night ? 0xffdfbb : 0xfff4e4)
+    night = options.night
+    desk.hemi.color.setHex(night ? 0xffdfbb : 0xfff6ec)
     if (visible && (lastScene !== redraw || options.gesture)) paint()
+    previous?.dispose()
+    previous=null
     lastScene = redraw
     if (!animate) {
       cancelAnimationFrame(frame)
@@ -253,5 +268,5 @@ export function createXiaoman(canvas) {
     }
   }
   new ResizeObserver(paint).observe(canvas)
-  return { sync, motion, pick, skipShift, get shifting() { return shift }, setAngle, get angle() { return angle } }
+  return { sync, motion, pick: (x,y) => pick?.(x,y), skipShift, get shifting() { return shift }, setAngle, get angle() { return angle } }
 }

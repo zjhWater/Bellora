@@ -27,6 +27,46 @@ pub enum CloseAction {
     Quit,
 }
 
+// 旧存档沿用小满的原工位，遇到未知的款式只还原对应部件。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Animal {
+    Calico,
+    Shiba,
+    Rabbit,
+    Panda,
+    Fox,
+    Koala,
+    Otter,
+    Hamster,
+    Deer,
+    Penguin,
+    #[default]
+    #[serde(other)]
+    Xiaoman,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Suite {
+    Garden,
+    Lagoon,
+    Orbit,
+    Vinyl,
+    #[default]
+    #[serde(other)]
+    Classic,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct Appearance {
+    pub pet: Animal,
+    pub table: Suite,
+    pub chair: Suite,
+    pub computer: Suite,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -36,6 +76,7 @@ pub struct Settings {
     pub scale: f32,
     /// 空字符串沿用当前语言的默认名字。
     pub pet_name: String,
+    pub appearance: Appearance,
     pub water_on: bool,
     pub water_goal: u32,
     pub water_color: String,
@@ -66,6 +107,7 @@ impl Default for Settings {
             volume: 70,
             scale: 1.0,
             pet_name: String::new(),
+            appearance: Appearance::default(),
             water_on: true,
             water_goal: 8,
             water_color: default_water_color(),
@@ -287,6 +329,32 @@ mod tests {
             "#a76dff"
         );
         assert_eq!(settings.water_goal, 6);
+    }
+
+    #[test]
+    fn appearance_roundtrips_and_falls_back_per_piece() {
+        let legacy: Settings = serde_json::from_str(r#"{"petName":"栗子"}"#).unwrap();
+        assert_eq!(legacy.appearance, Appearance::default());
+        let saved: Settings = serde_json::from_str(
+            r#"{"petName":"栗子","waterGoal":6,"appearance":{"pet":"rabbit","table":"vinyl","chair":"garden","computer":"orbit"}}"#,
+        )
+        .unwrap();
+        assert_eq!(saved.appearance.pet, Animal::Rabbit);
+        assert_eq!(saved.appearance.table, Suite::Vinyl);
+        assert_eq!(saved.appearance.chair, Suite::Garden);
+        assert_eq!(saved.appearance.computer, Suite::Orbit);
+        assert_eq!(saved.water_goal, 6);
+        assert_eq!(saved.pet_name, legacy.pet_name);
+        let encoded = serde_json::to_string(&saved).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&encoded).unwrap(), saved);
+        let partial: Settings = serde_json::from_str(
+            r#"{"appearance":{"pet":"unknown","table":"lagoon","chair":"future"}}"#,
+        )
+        .unwrap();
+        assert_eq!(partial.appearance.pet, Animal::Xiaoman);
+        assert_eq!(partial.appearance.table, Suite::Lagoon);
+        assert_eq!(partial.appearance.chair, Suite::Classic);
+        assert_eq!(partial.appearance.computer, Suite::Classic);
     }
 
     #[test]

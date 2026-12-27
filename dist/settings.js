@@ -1,3 +1,5 @@
+import { appearance, animals, suites, portrait } from './xiaoman/catalog.js'
+
 // 设置面板独立窗口：读取/保存设置，与主窗口通过 state-changed 同步。
 (function () {
   'use strict'
@@ -20,7 +22,7 @@
       smartAwayHint: '空闲后自动离座，新输入自动回来；锁屏期间不计时',
       fullscreenDnd: '全屏时勿扰',
       fullscreenHint: '全屏时不弹卡片、不发通知、不响提示音；退出全屏后各补一次提醒',
-      idleActions: '随机小动作', idleActionsHint: '工作中每隔 3–8 分钟转笔或看一眼手机；尊重减少动态效果设置',
+      idleActions: '随机小动作', idleActionsHint: '工作中每隔 3–8 分钟转笔、看手机或做招牌动作，遵循系统的减少动态效果设置',
       closeAction: '菜单关闭操作', size: '画面大小', petName: '名字',
       nameHint: '最多 12 个字符，按回车或移开焦点保存。', resetName: '恢复默认', deskTitle: '{name}的工位',
       resume: '恢复提醒',
@@ -42,7 +44,7 @@
       smartAwayHint: 'Away after idle, back on new input; no timing while locked',
       fullscreenDnd: 'Do not disturb in fullscreen',
       fullscreenHint: 'No cards, notifications or chimes in fullscreen; each reminder is shown once after leaving fullscreen',
-      idleActions: 'Idle gestures', idleActionsHint: 'A pen twirl or a glance at the phone every 3–8 minutes while working; reduced motion is respected',
+      idleActions: 'Idle gestures', idleActionsHint: 'Pen twirls, phone checks and special moves every 3–8 minutes. Respects reduced motion.',
       closeAction: 'Close action', size: 'Size', petName: 'Name',
       nameHint: 'Up to 12 characters. Press Enter or click outside to save.', resetName: 'Reset', deskTitle: '{name}’s desk',
       resume: 'Resume',
@@ -98,7 +100,14 @@
       lClose: 'closeAction', lScale: 'size', lName: 'petName',
       deskTitle: 'deskTitle', resetName: 'resetName', nameHint: 'nameHint'
     }
-    var defaultName = langTag() === 'zh' ? '小满' : 'Xiaoman'
+    var look = appearance(st.settings.appearance)
+    var index = langTag() === 'zh' ? 0 : 1
+    var defaultName = animals[look.pet][index]
+    var suite = look.table === look.chair && look.chair === look.computer
+      ? suites[look.table][index] : ['混搭', 'Custom'][index]
+    document.getElementById('lookLabel').textContent = animals[look.pet][index + 2] + ' · ' + suite
+    var avatar = document.getElementById('avatar')
+    if (avatar.getAttribute('src') !== portrait(look.pet)) avatar.src = portrait(look.pet)
     el.fName.placeholder = defaultName
     Object.keys(map).forEach(function (id) {
       var node = document.getElementById(id)
@@ -299,8 +308,29 @@
       console.error('get_state', err)
     })
   }
+  var studio, openStudio = document.getElementById('openStudio')
+  var home = document.getElementById('settingsHome')
+  var showroom = document.getElementById('studio')
+  openStudio.addEventListener('click', async function () {
+    if (!st) return
+    if (!studio) {
+      var module = await import('./xiaoman/showroom.js')
+      studio = module.createShowroom(showroom, function (look) {
+        home.hidden = false
+        if (look) pushSettings(Object.assign({}, st.settings, { appearance: look }))
+        render()
+        openStudio.focus()
+      })
+    }
+    home.hidden = true
+    studio.open(st.settings, langTag())
+    window.scrollTo(0, 0)
+    document.getElementById('cancelLook').focus()
+  })
+
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape') {
+      if (!showroom.hidden) return studio.cancel()
       document.activeElement.blur()
       invoke('close_settings').catch(console.error)
     }

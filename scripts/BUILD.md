@@ -23,7 +23,15 @@ Use Node.js 24 and install the rustfmt and Clippy components for Rust.
 cargo fmt --all --manifest-path src-tauri/Cargo.toml -- --check
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path src-tauri/Cargo.toml
-node --test tests/animation.test.cjs tests/shift.test.mjs
+node --test tests/animation.test.cjs tests/shift.test.mjs tests/collection.test.mjs
+```
+
+The following optional commands build the offline preview at `src-tauri/target/release/Reminder4Health-Studio.html` and test seated and away click targets across all 1,375 combinations. The preview never reads or changes your saved data.
+
+```powershell
+node scripts/build-studio.mjs
+$env:RUN_ALL_LOOKS='1'
+try { node --test tests/collection.test.mjs } finally { Remove-Item Env:RUN_ALL_LOOKS }
 ```
 
 The Windows UI test requires an interactive desktop and WebGL 2. It uses a temporary save and WebView2 profile with notifications and login startup synchronization disabled.

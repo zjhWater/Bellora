@@ -1,5 +1,6 @@
 import { V, sweep, tau } from '../math.js'
 import { leaveDuration, returnDuration } from './travel.js'
+import { rubPoint } from './idle.js'
 
 const { sin, PI } = Math
 const arrive = 5.48, farewell = 3.85, pause = 1.65
@@ -12,7 +13,8 @@ export function shiftFrame(starting, t) {
   if (starting && t < arrive) {
     // 跑近时快，承重上拉、交替收腿时放缓，再顺势转回桌前。
     const u = t/arrive
-    return { trip:'return', time:u*returnDuration+.39*sin(tau*u), light:0 }
+    const run=Math.min(1,t/1.71)
+    return { trip:'return', time:u*returnDuration+.39*sin(tau*u)+1.85*run*(1-run)**2, light:0 }
   }
   if (!starting && t >= farewell) {
     const u = t - farewell, hold = 1.44, ramp = .2
@@ -40,20 +42,26 @@ export function shiftFrame(starting, t) {
 
 export function shiftPose(desk,model,pose,t,right,left) {
   const { chair,wheels,seat,hip,body,powerKey,switchCap,palmShadows } = desk
-  const { head,mouth,eyes,nearArm,farArm,touch,reach } = model
+  const { head,mouth,eyes,nearArm,farArm,touch,reach,motion } = model
   const { slide,stretch,rub,yawn,shake } = pose
   const lift = sin(PI*slide)
   chair.position.x = -.61*slide
   chair.position.z = -.090*slide
   for (const wheel of wheels) wheel.rotation.z = -chair.position.x/.103
   seat.rotation.y = -.062*slide
-  hip.rotation.x += .078*slide - .38*stretch - .19*rub
+  hip.rotation.x += .102*slide - .38*stretch - .19*rub
   hip.rotation.y += .116*slide
   hip.rotation.z += .05*slide - .045*rub
+  head.position.lerp(V(0,2.384,.022),Math.max(stretch,rub))
   head.position.y += .042*lift
   head.rotation.x += .19*slide + .13*stretch + .43*rub - .14*yawn
   head.rotation.y += -.395*slide - .22*rub + .14*shake
   head.rotation.z += .097*rub + .06*shake
+  if(motion){
+    head.rotation.z+=motion.lean*(stretch-.744*slide)+motion.swivel*yawn
+    head.rotation.y+=motion.swivel*stretch+.08*shake
+    head.rotation.x+=motion.lean*.39*shake
+  }
   mouth.visible = yawn > .03
   mouth.scale.y = .094*yawn
   for (const eye of eyes) eye.scale.y *= 1-.96*Math.max(stretch,rub,yawn)
@@ -61,21 +69,22 @@ export function shiftPose(desk,model,pose,t,right,left) {
   const key = powerKey.localToWorld(V(0,switchCap.position.y+.052,0))
   key.sub(V(-touch.x,touch.y,touch.z))
   right.lerp(key,slide)
-  right.y += .147*lift
+  right.y += (.147+(motion?.flick??0)*.21)*lift
   left.x -= .61*slide
   left.y += .046*lift+.046*slide
-  left.z -= .148*slide
+  left.z -= .148*slide+(motion?.286:0)*rub
   for (const [i,arm] of [nearArm,farArm].entries()) {
     const target = i ? left : right
     const s = arm.side
-    const stretchPoint = body.localToWorld(V(s*1.17,1.72,.154))
+    const stretchPoint = body.localToWorld(motion?motion.stretch(s,t):V(s*1.17,1.72,.154))
     target.lerp(stretchPoint,stretch)
     target.y += .12*sin(PI*stretch)
+    if(i)target.z -= .106*sin(PI*stretch)
     if (!i) {
-      const cheek = body.localToWorld(V(-.823,1.667+.031*sin(t*16),.44))
+      const cheek = motion&&rub?rubPoint(desk,model,rub,t):body.localToWorld(V(-.823,1.667+.031*sin(t*16),.44))
       target.lerp(cheek,rub)
     }
     palmShadows[i].material.opacity *= 1-Math.max(stretch,rub,slide)
-    reach(arm,target)
+    reach(arm,target,undefined,.045*Math.max(stretch,rub))
   }
 }

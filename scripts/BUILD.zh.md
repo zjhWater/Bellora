@@ -23,7 +23,15 @@ cargo install tauri-cli --version "^2" --locked
 cargo fmt --all --manifest-path src-tauri/Cargo.toml -- --check
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path src-tauri/Cargo.toml
-node --test tests/animation.test.cjs tests/shift.test.mjs
+node --test tests/animation.test.cjs tests/shift.test.mjs tests/collection.test.mjs
+```
+
+下面的可选命令依次生成可离线打开的 `src-tauri/target/release/Reminder4Health-Studio.html`，以及检查 11 个伙伴与所有桌椅、电脑组合在座和离座时的点击区域。试演页不读取或修改应用存档。
+
+```powershell
+node scripts/build-studio.mjs
+$env:RUN_ALL_LOOKS='1'
+try { node --test tests/collection.test.mjs } finally { Remove-Item Env:RUN_ALL_LOOKS }
 ```
 
 Windows 界面测试需要可交互的桌面和 WebGL 2。测试使用临时存档和独立的 WebView2 目录，关闭通知和开机自启同步。

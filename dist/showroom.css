@@ -1,0 +1,99 @@
+#openStudio {
+  display:flex; justify-content:space-between; align-items:center; gap:8px; text-align:left;
+  width:100%; border-radius:14px; padding:9px 13px; background:var(--card); margin-bottom:10px
+}
+#openStudio span { color:var(--muted); font-size:12px; margin-left:auto }
+#openStudio::after { content:"›"; font-size:21px; line-height:1 }
+.studio {
+  margin:auto; padding:10px 13px 14px; max-width:480px;
+  --focus:#27694c; --foreground:#214b37
+}
+.studio button { margin:0; padding:5px 8px; font-size:13px; background:transparent; color:var(--ink) }
+.studioHead,.currentLook,.transport,.viewTools,.tabButtons {
+  display:flex; align-items:center; gap:5px
+}
+.studioHead,.currentLook { justify-content:space-between }
+.studioHead { margin:0 0 9px }
+.studioHead h1 { font-size:16px }
+#applyLook,#playMotion,.studio button[aria-pressed=true] {
+  color:white; background:var(--focus); border-color:var(--focus)
+}
+.viewer { overflow:hidden; border:1px solid var(--line); border-radius:17px; background:var(--card) }
+.platform {
+  position:relative;
+  background:radial-gradient(ellipse at 42% 47%,#fff9e5 1%,transparent 66%),
+    linear-gradient(155deg,#c7dfd4,#e6efdd 55%,#f4e2c3);
+  color:var(--foreground)
+}
+#modelPreview {
+  display:block; width:100%; height:clamp(182px,36vh,231px); touch-action:none; cursor:grab
+}
+#modelPreview:active { cursor:grabbing }
+.demoNote {
+  position:absolute; bottom:6px; left:8px; font-size:10px; pointer-events:none;
+  padding:2px 5px; color:var(--foreground); background:#fffef3c9; border-radius:6px
+}
+.viewTools { position:absolute; right:6px; top:6px; gap:4px }
+.viewTools button { font-size:11px; color:var(--foreground); background:#fffef3c9; padding:3px 6px; border:1px solid #31544220 }
+.transport { padding:7px 8px }
+.transport select { flex:0 1 auto; width:111px; padding:5px; font-size:13px }
+.transport button { font-size:12px; min-width:44px }
+.transport input { min-width:25px; margin:0; width:0; flex:1; accent-color:var(--accent); cursor:pointer }
+.currentLook { margin:9px 2px 7px }
+.currentLook b { font-size:14px }
+#setName { font-size:12px; color:var(--accent) }
+.tabButtons { gap:3px; padding:3px; background:var(--card); border:1px solid var(--line); border-radius:12px }
+.tabButtons button { flex:1; border-color:transparent; padding:4px 2px; border-radius:9px }
+.tabButtons button:hover,.swatches button:hover,.viewTools button:hover { border-color:var(--accent) }
+.swatches { margin-top:9px; display:grid; gap:5px; grid-template-columns:repeat(5,minmax(0,1fr)) }
+.swatches[data-tab=pet] { grid-template-columns:repeat(6,minmax(0,1fr)) }
+.swatches button {
+  display:flex; flex-direction:column; gap:1px; align-items:center; padding:3px 0 4px;
+  border-radius:11px; background:var(--card); font-size:12px
+}
+.studio .swatches button[aria-pressed=true] {
+  color:var(--accent); background:var(--mint); border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent)
+}
+#trySpecial { justify-content:center; color:var(--accent); font-size:12px; background:var(--mint) }
+#trySpecial::before { content:""; border-left:12px solid currentColor; border-top:8px solid transparent; border-bottom:8px solid transparent; margin:3px 0 6px 3px }
+.swatches img { width:100%; object-fit:contain; height:66px }
+.swatches[data-tab=pet] img { width:100%; height:clamp(33px,7.7vh,48px) }
+.swatches span { max-width:100%; font-size:11px; line-height:1.35; overflow-wrap:anywhere }
+.swatches:not([data-tab=pet]) button { min-height:101px }
+.lookInfo { margin-top:8px; font-size:12px; line-height:1.55; color:var(--muted); overflow-wrap:anywhere }
+@media (prefers-color-scheme:dark) {
+  .studio { --focus:#2c7959 }
+  .platform { background:radial-gradient(ellipse,#6a7971,#283b3a); color:#fff6d7 }
+}
+@media (min-width:770px) {
+  body:has(.standalone) { min-height:100vh; display:grid; align-items:center }
+  .standalone #trySpecial { font-size:16px }
+  .studio.standalone {
+    display:grid; grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);
+    gap:18px 28px; padding:32px; width:min(98vw,1430px); max-width:none
+  }
+  .studioHead { grid-column:1/-1; margin:0 }
+  .studioHead h1 { font-size:24px }
+  .studioHead button { padding:7px 14px; font-size:14px }
+  .studioHead h1::before { content:"Reminder4Health"; margin-right:16px; font-size:15px; color:var(--accent) }
+  .standalone .viewer { display:grid; grid-template-rows:1fr auto; border-radius:24px }
+  .standalone #modelPreview { position:absolute; inset:0; width:100%; height:100% }
+  .standalone .platform { min-height:clamp(372px,45vw,642px) }
+  .standalone .demoNote { left:18px; bottom:12px; font-size:13px }
+  .standalone .viewTools { right:12px; top:12px }
+  .standalone .viewTools button { font-size:14px; padding:5px 12px }
+  .standalone .transport { padding:14px; gap:9px }
+  .standalone .transport select { width:146px }
+  .standalone .transport button,.standalone .transport select { font-size:15px; padding:7px 12px }
+  .standalone .choices { align-self:start; margin-top:5px }
+  .standalone .currentLook { margin:0 0 21px }
+  .standalone .currentLook b { font-size:clamp(16px,1.6vw,23px) }
+  .standalone #setName { font-size:14px }
+  .standalone .swatches { gap:9px; margin-top:17px; grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .standalone .swatches[data-tab=pet] { grid-template-columns:repeat(4,minmax(0,1fr)) }
+  .standalone .swatches img { height:clamp(62px,7.8vw,110px) }
+  .standalone .swatches span { font-size:14px; margin-bottom:4px }
+  .standalone .swatches button { border-radius:18px }
+  .standalone .tabButtons button { font-size:15px; padding:8px 5px }
+  .standalone .lookInfo { font-size:14px; margin-top:18px }
+}

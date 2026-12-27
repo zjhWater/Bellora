@@ -38,7 +38,8 @@ test('上下班全程定长，爪尖压到电源键，抬爪时避开键盘和�
     get: (obj, key) => obj[key] || (() => ctx)
   })
   globalThis.document = { createElement: () => ({ getContext: () => ctx }) }
-  t.after(() => { delete globalThis.document })
+  globalThis.Path2D = class {}
+  t.after(() => { delete globalThis.document; delete globalThis.Path2D })
   const desk = createScene(null, {})
   const model = createModel(desk)
   const work = createWork(desk, model)

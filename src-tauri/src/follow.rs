@@ -21,6 +21,7 @@ struct Motion {
     modifier: Option<bool>,
     dx: i8,
     dy: i8,
+    wheel: i8,
     press: bool,
     release: bool,
 }
@@ -132,7 +133,8 @@ mod win {
                         pending.dy = mouse.lLastY.signum() as i8;
                     }
                     if buttons & RI_MOUSE_WHEEL != 0 {
-                        pending.dy =
+                        // 滚动只传方向，和移动鼠标分开，不携带滚动量。
+                        pending.wheel =
                             -(mouse.Anonymous.Anonymous.usButtonData as i16).signum() as i8;
                     }
                 }
