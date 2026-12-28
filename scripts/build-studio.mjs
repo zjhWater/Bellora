@@ -27,7 +27,7 @@ const html=`<!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Reminder4Health · 伙伴与工位</title>
+<title>Bellora · 伙伴与工位</title>
 <style>${text('theme.css')}\n${text('showroom.css')}</style>
 <script type="importmap">${JSON.stringify({imports})}</script>
 <body>
