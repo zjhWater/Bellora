@@ -32,7 +32,7 @@ export function createScene(canvas, renderer = new T.WebGLRenderer({canvas,antia
     item.castShadow=casts;item.receiveShadow=true;o.add(item);return item
   }
   const sph=new T.SphereGeometry(1,72,50), tiny=new T.SphereGeometry(1,36,26)
-  // 小型饰件和衣扣使用较疏的球面，头脸与小满原版仍保留原有精度。
+  // 小型饰件和衣扣使用较疏的球面，头脸与 Bellora 原版仍保留原有精度。
   const bead=new T.SphereGeometry(1,16,12),detail=new T.SphereGeometry(1,24,18)
   function ball(o,m,x,y,z,a,b=a,c=a){
     const size=style.pet==='xiaoman'?1:Math.max(a,b,c)
@@ -226,7 +226,7 @@ export function createScene(canvas, renderer = new T.WebGLRenderer({canvas,antia
   }
   const palmShadows=[-1,1].map(()=>shade(world,0,0,0,.46,.38,.4))
 
-  // 双耳杯的把手向小满身前弯，握杯时腕点始终固定在杯子的局部坐标中。
+  // 双耳杯的把手向 Bellora 身前弯，握杯时腕点始终固定在杯子的局部坐标中。
   const mug=group(world),enamel=material(0x53b6c1,{roughness:.36})
   const coaster=V(1.282,top+.318,1.125)
   cyl(world,finish(0xb36e43,'grain'),coaster.x,top+.017,coaster.z,.295,.292,.034)

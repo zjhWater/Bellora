@@ -1,6 +1,6 @@
 // 名字和品种分开，自定义名字在切换搭档时仍然保留。
 export const animals = {
-  xiaoman: ['小满','Xiaoman','浣熊','Raccoon','伸展','Stretch'],
+  xiaoman: ['Bellora','Bellora','浣熊','Raccoon','伸展','Stretch'],
   calico: ['杏子','Apricot','三花猫','Calico cat','舔爪洗脸','Wash whiskers'],
   shiba: ['麦麦','Wheat','柴犬','Shiba Inu','歪头讨摸','Ask for a pat'],
   rabbit: ['团子','Dango','大白兔','White rabbit','竖耳洗脸','Perk up and groom'],

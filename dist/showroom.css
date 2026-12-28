@@ -75,7 +75,7 @@
   .studioHead { grid-column:1/-1; margin:0 }
   .studioHead h1 { font-size:24px }
   .studioHead button { padding:7px 14px; font-size:14px }
-  .studioHead h1::before { content:"Reminder4Health"; margin-right:16px; font-size:15px; color:var(--accent) }
+  .studioHead h1::before { content:"Bellora"; margin-right:16px; font-size:15px; color:var(--accent) }
   .standalone .viewer { display:grid; grid-template-rows:1fr auto; border-radius:24px }
   .standalone #modelPreview { position:absolute; inset:0; width:100%; height:100% }
   .standalone .platform { min-height:clamp(372px,45vw,642px) }

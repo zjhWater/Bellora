@@ -132,7 +132,7 @@ import { animationRules, createSittingClock } from './xiaoman/rules.js'
         companion = module.createXiaoman(canvas)
         syncCompanion()
       }).catch(function (err) {
-        console.error('小满场景加载失败', err)
+        console.error('Bellora 场景加载失败', err)
         unavailable = true
         host.setAttribute('data-unavailable', '')
         renderControls()
