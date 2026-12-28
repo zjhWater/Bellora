@@ -6,7 +6,7 @@ English · [简体中文](README.zh.md)
 
 **Bellora** is a 3D desktop companion for Windows. It reminds you to stand, records the cups you log and summarizes your work time.
 
-[**Download v2.4.0 for Windows x64**](https://github.com/zjhWater/Reminder4Health/releases/download/v2.4.0/Reminder4Health_2.4.0_x64-setup.exe) · [Release notes](https://github.com/zjhWater/Reminder4Health/releases/latest)
+[**Download v2.4.0 for Windows x64**](https://github.com/zjhWater/Bellora/releases/download/v2.4.0/Reminder4Health_2.4.0_x64-setup.exe) · [Release notes](https://github.com/zjhWater/Bellora/releases/latest)
 
 Requires Windows 10/11 and the WebView2 Runtime. The installer is unsigned, so Windows may show an unknown publisher warning.
 
@@ -34,4 +34,4 @@ Requires Windows 10/11 and the WebView2 Runtime. The installer is unsigned, so W
 
 Records stay on your computer. Following keyboard and mouse activity across apps is off by default.
 
-[Build and troubleshooting](scripts/BUILD.md) · Source available under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE) · [MIT through v2.1.0](https://github.com/zjhWater/Reminder4Health/blob/v2.1.0/LICENSE) · [Three.js license](dist/vendor/THREE-LICENSE.txt)
+[Build and troubleshooting](scripts/BUILD.md) · Source available under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE) · [MIT through v2.1.0](https://github.com/zjhWater/Bellora/blob/v2.1.0/LICENSE) · [Three.js license](dist/vendor/THREE-LICENSE.txt)
