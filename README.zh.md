@@ -10,11 +10,11 @@
 
 ## 演示
 
-<video src="https://github.com/zjhWater/Bellora/raw/refs/heads/master/tests/screenshots/Bellora-demo.mp4" poster="tests/screenshots/Bellora-demo-poster.png" width="960" autoplay="autoplay" loop="loop" muted="muted" playsinline="playsinline" controls="controls" preload="metadata">
-  <a href="tests/screenshots/Bellora-demo.mp4">播放约 40 秒 Bellora 演示视频</a>
-</video>
+<p align="center">
+  <img src="tests/screenshots/Bellora-demo.gif" width="960" alt="Bellora 2.3.0 工位工作室演示">
+</p>
 
-这是原来的 2.3.0 工位工作室演示。
+上方动图会自动循环播放。
 
 ## 主要功能
 
