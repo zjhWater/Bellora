@@ -4,7 +4,7 @@ version = "2.4.0"
 edition = "2021"
 description = "Desktop stand-up and water reminder"
 license-file = "../LICENSE"
-repository = "https://github.com/zjhWater/Reminder4Health"
+repository = "https://github.com/zjhWater/Bellora"
 
 [lib]
 name = "reminder4health_lib"
