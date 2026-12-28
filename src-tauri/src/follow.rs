@@ -1,4 +1,4 @@
-//! 只在用户开启小满且场景可用时接收输入。每帧合并为左右爪动作，不传出键码。
+//! 只在用户开启 Bellora 且场景可用时接收输入。每帧合并为左右爪动作，不传出键码。
 use crate::engine::PersistedState;
 use std::sync::atomic::{AtomicBool, Ordering};
 

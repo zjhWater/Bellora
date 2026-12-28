@@ -61,7 +61,7 @@ fn warn(message: &str) {
             MessageBoxW(
                 std::ptr::null_mut(),
                 text.as_ptr(),
-                windows_sys::w!("Reminder4Health"),
+                windows_sys::w!("Bellora"),
                 MB_ICONWARNING,
             );
         }
@@ -437,7 +437,7 @@ fn fullscreen_quiet_hint(app: &AppHandle, event: &DesktopEvent, lang: Lang) {
         DesktopEvent::Event(_) => return,
     };
     if let Some(balloon) = app.try_state::<Balloon>() {
-        balloon.show("Reminder4Health", body);
+        balloon.show("Bellora", body);
     }
 }
 
@@ -465,7 +465,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
     app.manage(TrayLabels([show, pause, summary, quit]));
     let mut builder = TrayIconBuilder::new()
-        .tooltip("Reminder4Health")
+        .tooltip("Bellora")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {

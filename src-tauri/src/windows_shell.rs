@@ -92,7 +92,7 @@ impl Balloon {
             if RegisterClassW(&wc) == 0 {
                 return None;
             }
-            let title: Vec<u16> = "Reminder4Health\0".encode_utf16().collect();
+            let title: Vec<u16> = "Bellora\0".encode_utf16().collect();
             // 安全：窗口永不显示，仅用于承载通知图标回调消息
             let hwnd = CreateWindowExW(
                 0,
@@ -130,7 +130,7 @@ impl Balloon {
             nid.hIcon = icon;
             nid.dwState = NIS_HIDDEN;
             nid.dwStateMask = NIS_HIDDEN;
-            set_wide(&mut nid.szTip, "Reminder4Health");
+            set_wide(&mut nid.szTip, "Bellora");
             if Shell_NotifyIconW(NIM_ADD, &nid) == 0 {
                 return None;
             }

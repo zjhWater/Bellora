@@ -27,7 +27,7 @@ pub enum CloseAction {
     Quit,
 }
 
-// 旧存档沿用小满的原工位，遇到未知的款式只还原对应部件。
+// 旧存档沿用 Bellora 的原工位，遇到未知的款式只还原对应部件。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Animal {
@@ -86,7 +86,7 @@ pub struct Settings {
     pub auto_start: bool,
     /// 智能休息检测开关：空闲超阈值自动离座。
     pub smart_away: bool,
-    /// 显式开启后，工作中的小满响应其他应用里的键鼠动作。
+    /// 显式开启后，工作中的 Bellora 响应其他应用里的键鼠动作。
     pub follow_input: bool,
     /// 空闲离座阈值（分钟），1–10。
     pub away_idle_minutes: u32,

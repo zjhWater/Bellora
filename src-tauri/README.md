@@ -1,6 +1,6 @@
 # Tauri application core
 
-This folder contains the Rust backend, Tauri configuration and Windows integration for Reminder4Health.
+This folder contains the Rust backend, Tauri configuration and Windows integration for Bellora.
 
 - `src/` contains timers, local storage, history, window placement, tray controls, notifications and input handling.
 - `Cargo.toml` and `Cargo.lock` define the locked Rust package and dependencies.

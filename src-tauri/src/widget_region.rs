@@ -1,4 +1,4 @@
-//! 把小满外侧透明区让给桌面。只在布局切换时更新，不需要轮询系统鼠标。
+//! 把 Bellora 外侧透明区让给桌面。只在布局切换时更新，不需要轮询系统鼠标。
 use tauri::WebviewWindow;
 
 // Tao 的无边框窗口仍带有标题栏样式。设置异形区域后，失焦会触发系统重绘标题按钮。
@@ -110,7 +110,7 @@ pub fn restore_topmost(window: &WebviewWindow) {
             }
             let mut pid = 0;
             GetWindowThreadProcessId(above, &mut pid);
-            // 保持设置、周报、右键菜单和提醒在小满前面。
+            // 保持设置、周报、右键菜单和提醒在 Bellora 前面。
             if pid == GetCurrentProcessId() {
                 return;
             }
