@@ -4,7 +4,7 @@ English · [简体中文](README.zh.md)
 
 **Your Gentle Reminder for Healthier Workdays**
 
-**Bellora** is a 3D desktop companion for Windows. It reminds you to stand, records the cups you log and summarizes your work time.
+**Bellora** is a 3D raccoon desktop companion for Windows. It reminds you to stand, records the cups you log and summarizes your work time.
 
 [**Download v2.4.0 for Windows x64**](https://github.com/zjhWater/Bellora/releases/download/v2.4.0/Reminder4Health_2.4.0_x64-setup.exe) · [Release notes](https://github.com/zjhWater/Bellora/releases/latest)
 
@@ -15,6 +15,12 @@ Requires Windows 10/11 and the WebView2 Runtime. The installer is unsigned, so W
   <img src="tests/screenshots/week-en.png" width="48%" alt="Weekly summary with sample water and desk time records">
 </p>
 
+## Demo
+
+<p align="center">
+  <img src="tests/screenshots/Bellora-demo.gif" width="720" alt="Bellora the raccoon typing at the desk">
+</p>
+
 ## Main features
 
 - Stand-up reminders every 30 minutes by default, with snooze and pause-for-today options.
@@ -22,7 +28,7 @@ Requires Windows 10/11 and the WebView2 Runtime. The installer is unsigned, so W
 - Clock-in and clock-out, away state, work-time history and tray controls.
 - A transparent desktop widget with zoom, rotation, mini cup bar and settings.
 - Optional cross-app input following, reduced motion and launch-at-login controls.
-- Desk studio in v2.4.0, with extra companions and mix-and-match desk sets.
+- A 3D raccoon desk scene with break, away, water and work-state interactions.
 
 ## Use the widget
 
