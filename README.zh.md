@@ -1,15 +1,17 @@
-# Reminder4Health
+# Bellora
 
 [English](README.md) · 简体中文
 
-**小满**是坐在 Windows 桌面上的一只三维小浣熊。它会提醒你起身活动、记录喝水杯数，还能汇总本周在座时长。
+**让每个工作日更健康的温柔提醒**
+
+**Bellora** 是坐在 Windows 桌面上的一只三维小浣熊。它会提醒你起身活动、记录喝水杯数，还能汇总本周在座时长。
 
 [**下载 Windows 64 位安装包 v2.4.0**](https://github.com/zjhWater/Reminder4Health/releases/download/v2.4.0/Reminder4Health_2.4.0_x64-setup.exe) · [版本说明](https://github.com/zjhWater/Reminder4Health/releases/latest)
 
 适用于 Windows 10/11，需要 WebView2 Runtime。安装包未签名，Windows 可能提示“未知发布者”。
 
 <p align="center">
-  <img src="tests/screenshots/break-zh.png" width="44%" alt="小满的三维工位和起身提醒卡片">
+  <img src="tests/screenshots/break-zh.png" width="44%" alt="Bellora 的三维工位和起身提醒卡片">
   <img src="tests/screenshots/week-zh.png" width="48%" alt="本周小结，展示示例饮水记录和在座时长">
 </p>
 
@@ -25,7 +27,7 @@
 ## 怎么用
 
 1. 点显示器或鼠标旁的电源键上下班。
-2. 点小满临时离座，点空椅子回来。
+2. 点 Bellora 临时离座，点空椅子回来。
 3. 喝水后点桌上的水杯，默认目标是每天 8 杯。
 4. 右键工位查看本周小结、设置和小杯排。
 5. 按住左键移动，滚轮缩放，按住右键左右拖动旋转。
