@@ -8,13 +8,9 @@
 
 适用于 Windows 10/11，需要 WebView2 Runtime。安装包未签名，Windows 可能提示“未知发布者”。
 
-## 演示
-
 <p align="center">
   <img src="tests/screenshots/Bellora-demo.gif" width="960" alt="Bellora 2.3.0 工位工作室演示">
 </p>
-
-上方动图会自动循环播放。
 
 ## 主要功能
 

@@ -8,13 +8,9 @@ English · [简体中文](README.zh.md)
 
 Requires Windows 10/11 and the WebView2 Runtime. The installer is unsigned, so Windows may show an unknown publisher warning.
 
-## Demo
-
 <p align="center">
   <img src="tests/screenshots/Bellora-demo.gif" width="960" alt="Bellora 2.3.0 desk studio demo">
 </p>
-
-The animated preview loops automatically.
 
 ## Main features
 
