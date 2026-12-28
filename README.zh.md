@@ -6,7 +6,7 @@
 
 **Bellora** 是坐在 Windows 桌面上的一只三维小浣熊。它会提醒你起身活动、记录喝水杯数，还能汇总本周在座时长。
 
-[**下载 Windows 64 位安装包 v2.4.0**](https://github.com/zjhWater/Reminder4Health/releases/download/v2.4.0/Reminder4Health_2.4.0_x64-setup.exe) · [版本说明](https://github.com/zjhWater/Reminder4Health/releases/latest)
+[**下载 Windows 64 位安装包 v2.4.0**](https://github.com/zjhWater/Bellora/releases/download/v2.4.0/Reminder4Health_2.4.0_x64-setup.exe) · [版本说明](https://github.com/zjhWater/Bellora/releases/latest)
 
 适用于 Windows 10/11，需要 WebView2 Runtime。安装包未签名，Windows 可能提示“未知发布者”。
 
@@ -34,4 +34,4 @@
 
 使用记录保存在本机。跨应用键鼠跟随默认关闭。
 
-[构建与排错](scripts/BUILD.zh.md) · 源码可用协议 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE) · [v2.1.0 及此前版本的 MIT 许可证](https://github.com/zjhWater/Reminder4Health/blob/v2.1.0/LICENSE) · [Three.js 许可证](dist/vendor/THREE-LICENSE.txt)
+[构建与排错](scripts/BUILD.zh.md) · 源码可用协议 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE) · [v2.1.0 及此前版本的 MIT 许可证](https://github.com/zjhWater/Bellora/blob/v2.1.0/LICENSE) · [Three.js 许可证](dist/vendor/THREE-LICENSE.txt)
