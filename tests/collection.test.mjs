@@ -38,7 +38,7 @@ test('新伙伴、四套部件和原版均有缩略图，未知款式按部件�
     {pet:'xiaoman',table:'garden',chair:'classic',computer:'vinyl'})
   assert.equal(petName({appearance:{pet:'rabbit'}},'zh'),'团子')
   assert.equal(petName({appearance:{pet:'rabbit'},petName:'云朵'},'en'),'云朵')
-  assert.equal(petName({},'en'),'Xiaoman')
+  assert.equal(petName({},'en'),'Bellora')
   assert.deepEqual(appearance(null),appearance())
   assert.deepEqual(appearance({pet:['shiba'],chair:42,computer:null}),appearance())
 })
