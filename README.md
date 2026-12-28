@@ -6,24 +6,13 @@ English · [简体中文](README.zh.md)
 
 **Bellora** is a 3D raccoon desktop companion for Windows. It reminds you to stand, records the cups you log and summarizes your work time.
 
-[**Download v2.4.0 for Windows x64**](https://github.com/zjhWater/Bellora/releases/download/v2.4.0/Reminder4Health_2.4.0_x64-setup.exe) · [Release notes](https://github.com/zjhWater/Bellora/releases/latest)
-
 Requires Windows 10/11 and the WebView2 Runtime. The installer is unsigned, so Windows may show an unknown publisher warning.
-
-<p align="center">
-  <img src="tests/screenshots/break-en.png" width="44%" alt="Bellora at the desk with a stretch reminder">
-  <img src="tests/screenshots/week-en.png" width="48%" alt="Weekly summary with sample water and desk time records">
-</p>
 
 ## Demo
 
-<p align="center">
-  <a href="https://github.com/zjhWater/Bellora/raw/refs/heads/master/tests/screenshots/Bellora-demo.mp4">
-    <img src="tests/screenshots/Bellora-demo-poster.png" width="960" alt="Bellora 2.3.0 desk studio demo video">
-  </a>
-</p>
-
-[▶ Watch the 40-second Bellora demo video](tests/screenshots/Bellora-demo.mp4)
+<video src="https://github.com/zjhWater/Bellora/raw/refs/heads/master/tests/screenshots/Bellora-demo.mp4" poster="tests/screenshots/Bellora-demo-poster.png" width="960" autoplay="autoplay" loop="loop" muted="muted" playsinline="playsinline" controls="controls" preload="metadata">
+  <a href="tests/screenshots/Bellora-demo.mp4">Watch the 40-second Bellora demo video</a>
+</video>
 
 This is the original 2.3.0 desk-studio showcase.
 

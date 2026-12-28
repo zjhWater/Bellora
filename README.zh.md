@@ -6,24 +6,13 @@
 
 **Bellora** 是坐在 Windows 桌面上的一只三维小浣熊。它会提醒你起身活动、记录喝水杯数，还能汇总本周在座时长。
 
-[**下载 Windows 64 位安装包 v2.4.0**](https://github.com/zjhWater/Bellora/releases/download/v2.4.0/Reminder4Health_2.4.0_x64-setup.exe) · [版本说明](https://github.com/zjhWater/Bellora/releases/latest)
-
 适用于 Windows 10/11，需要 WebView2 Runtime。安装包未签名，Windows 可能提示“未知发布者”。
-
-<p align="center">
-  <img src="tests/screenshots/break-zh.png" width="44%" alt="Bellora 的三维工位和起身提醒卡片">
-  <img src="tests/screenshots/week-zh.png" width="48%" alt="本周小结，展示示例饮水记录和在座时长">
-</p>
 
 ## 演示
 
-<p align="center">
-  <a href="https://github.com/zjhWater/Bellora/raw/refs/heads/master/tests/screenshots/Bellora-demo.mp4">
-    <img src="tests/screenshots/Bellora-demo-poster.png" width="960" alt="Bellora 工位演示视频封面">
-  </a>
-</p>
-
-[▶ 播放约 40 秒 Bellora 演示视频](tests/screenshots/Bellora-demo.mp4)
+<video src="https://github.com/zjhWater/Bellora/raw/refs/heads/master/tests/screenshots/Bellora-demo.mp4" poster="tests/screenshots/Bellora-demo-poster.png" width="960" autoplay="autoplay" loop="loop" muted="muted" playsinline="playsinline" controls="controls" preload="metadata">
+  <a href="tests/screenshots/Bellora-demo.mp4">播放约 40 秒 Bellora 演示视频</a>
+</video>
 
 这是原来的 2.3.0 工位工作室演示。
 
