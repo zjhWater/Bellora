@@ -18,8 +18,14 @@
 ## 演示
 
 <p align="center">
-  <img src="tests/screenshots/Bellora-demo.gif" width="720" alt="Bellora 小浣熊在工位前工作的演示">
+  <a href="https://github.com/zjhWater/Bellora/raw/refs/heads/master/tests/screenshots/Bellora-demo.mp4">
+    <img src="tests/screenshots/Bellora-demo-poster.png" width="960" alt="Bellora 工位演示视频封面">
+  </a>
 </p>
+
+[▶ 播放约 40 秒 Bellora 演示视频](tests/screenshots/Bellora-demo.mp4)
+
+这是原来的 2.3.0 工位工作室演示。
 
 ## 主要功能
 

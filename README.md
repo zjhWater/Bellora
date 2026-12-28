@@ -18,8 +18,14 @@ Requires Windows 10/11 and the WebView2 Runtime. The installer is unsigned, so W
 ## Demo
 
 <p align="center">
-  <img src="tests/screenshots/Bellora-demo.gif" width="720" alt="Bellora the raccoon typing at the desk">
+  <a href="https://github.com/zjhWater/Bellora/raw/refs/heads/master/tests/screenshots/Bellora-demo.mp4">
+    <img src="tests/screenshots/Bellora-demo-poster.png" width="960" alt="Bellora 2.3.0 desk studio demo video">
+  </a>
 </p>
+
+[▶ Watch the 40-second Bellora demo video](tests/screenshots/Bellora-demo.mp4)
+
+This is the original 2.3.0 desk-studio showcase.
 
 ## Main features
 
