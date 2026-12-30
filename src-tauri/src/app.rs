@@ -626,7 +626,10 @@ fn spawn_ticker(app: AppHandle) {
             let now = now_ms();
             let fullscreen = fullscreen_active();
             let activity = input.sample();
-            let locked = activity.as_ref().is_none_or(|a| a.locked);
+            // 查询失败（None）时保持上次已知锁定状态，不误判为锁屏而停掉动画和跟随。
+            let locked = activity
+                .as_ref()
+                .map_or_else(|| input.is_locked(), |a| a.locked);
             if crate::follow::set_locked(locked) {
                 let _ = app.emit_to("main", "follow-locked", locked);
             }
@@ -683,7 +686,7 @@ fn get_state(shared: State<'_, Shared>) -> Result<PersistedState, String> {
 }
 
 #[tauri::command]
-fn follow_scene(
+async fn follow_scene(
     window: WebviewWindow,
     shared: State<'_, Shared>,
     active: bool,
@@ -691,9 +694,10 @@ fn follow_scene(
     if window.label() != "main" {
         return Err("仅限主挂件".into());
     }
-    let enabled = active && {
+    // 异步命令运行在线程池，configure 等待主线程结果时不会自等死锁。
+    let enabled = {
         let guard = shared.lock().map_err(|e| e.to_string())?;
-        crate::follow::allowed(guard.timer.state())
+        active && crate::follow::allowed(guard.timer.state())
     };
     crate::follow::configure(window, enabled)
 }

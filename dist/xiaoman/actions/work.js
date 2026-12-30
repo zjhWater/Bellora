@@ -34,7 +34,7 @@ export function createWork(desk, model) {
   function newInput(){
    const paw=home=>({home,index:home,from:keyPoint(home),velocity:V(),age:1,next:null,hold:false,pad:false,rebound:0,tilt:0,lift:0,load:0})
    return {paws:[paw(10),paw(18)],energy:0,beat:0,rhythm:0,mouse:false,phase:0,x:.45,y:.5,vx:0,vy:0,aimX:.45,aimY:.5,
-           wheel:0,wheelAim:0,rolling:0,scrollAge:1,clickAge:1,nodAge:1,clickPending:false,down:false}
+           mouseIdle:1,wheel:0,wheelAim:0,rolling:0,scrollAge:1,clickAge:1,nodAge:1,clickPending:false,down:false}
   }
   let input=newInput()
   // 按动作类别轮换同侧的落点，连续输入只排队下一拍。
@@ -49,7 +49,9 @@ export function createWork(desk, model) {
   function motion(value){
    const m=normalizeMotion(value)
    if(m.dx||m.dy){
-     pointMouse(.5+.46*m.dx,.5+.46*m.dy)
+     // 后端传来的 dx/dy 是 32ms 内相对位移比例，叠加到当前鼠标目标而非跳到极端位置。
+     pointMouse(input.aimX+m.dx*.16,input.aimY+m.dy*.16)
+     input.mouseIdle=0
    }
    if(m.wheel){
      input.mouse=true
@@ -140,6 +142,12 @@ export function createWork(desk, model) {
    m.phase=clamp(m.phase+(move?dt:-dt)/.245)
    const near=m.paws[0]
    if(!m.phase&&near.age>=.165&&near.next)startTap(near,near.next)
+   // 停止移动鼠标一段时间后缓慢回中，避免光标停在垫子边缘。
+   m.mouseIdle+=dt
+   if(m.mouseIdle>.5){
+     const settle=1-Math.exp(-dt*2.2)
+     m.aimX+=(.45-m.aimX)*settle;m.aimY+=(.5-m.aimY)*settle
+   }
    // 鼠标改向时保留原速度，临界阻尼让手腕和视线一起收稳。
    const freq=41,fade=Math.exp(-dt*freq)
    const ax=m.x-m.aimX,ay=m.y-m.aimY

@@ -51,4 +51,4 @@ For a visual check, compare the reminder buttons, desk and weekly table with the
 | Missing widget | Choose **Show widget** from the tray menu. Check the other monitors, then restart the app to bring it back into the work area. |
 | Missing break reminders | Clock in, expand the cup bar with **+** and check whether reminders are paused. Fullscreen mode can defer reminders. |
 | No sound or notification | Click the widget once, then check its sound settings, Windows volume and Do Not Disturb. |
-| Missing progress | Look for `state.json.corrupt-*` beside `%APPDATA%\Reminder4Health\state.json`. Close the app and back up the folder before restoring a save. |
+| Missing progress | Each save is flushed to disk and mirrored to `state.json.bak` beside `%APPDATA%\Reminder4Health\state.json`. If the main save is corrupt, it is moved to `state.json.corrupt-*` and settings/history are restored from `state.json.bak` automatically. Close the app and back up the folder before restoring a save manually. |

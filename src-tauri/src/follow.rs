@@ -19,11 +19,15 @@ struct Motion {
     right: bool,
     action: Option<&'static str>,
     modifier: Option<bool>,
-    dx: i8,
-    dy: i8,
+    dx: f32,
+    dy: f32,
     wheel: i8,
     press: bool,
     release: bool,
+}
+
+fn normalized_axis(sum: i32) -> f32 {
+    (sum.clamp(-240, 240) as f32 / 60.0).clamp(-1.0, 1.0)
 }
 
 impl Motion {
@@ -70,20 +74,22 @@ pub fn configure(_: tauri::WebviewWindow, _: bool) -> Result<(), String> {
 #[cfg(windows)]
 mod win {
     use super::*;
-    use std::{cell::RefCell, mem::size_of, ptr::null_mut};
+    use std::{cell::RefCell, mem::size_of, ptr::null_mut, time::Duration};
     use tauri::{Emitter, WebviewWindow};
     use windows_sys::Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         UI::{
+            Input::KeyboardAndMouse::{
+                GetAsyncKeyState, VK_CONTROL, VK_LBUTTON, VK_MENU, VK_SHIFT,
+            },
             Input::{
                 GetRawInputData, RegisterRawInputDevices, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
                 RIDEV_INPUTSINK, RIDEV_REMOVE, RID_INPUT, RIM_TYPEKEYBOARD, RIM_TYPEMOUSE,
             },
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::{
-                IsIconic, IsWindowVisible, KillTimer, SetTimer, RI_KEY_BREAK,
-                RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_WHEEL, WM_INPUT,
-                WM_TIMER,
+                IsIconic, IsWindowVisible, KillTimer, SetTimer, RI_KEY_BREAK, RI_MOUSE_WHEEL,
+                WM_INPUT, WM_TIMER,
             },
         },
     };
@@ -92,13 +98,31 @@ mod win {
     struct Scene {
         window: WebviewWindow,
         pending: Motion,
+        sum_x: i32,
+        sum_y: i32,
+        sent_down: bool,
+        mod_down: bool,
         scheduled: bool,
     }
     thread_local! {
         static SCENE: RefCell<Option<Scene>> = const { RefCell::new(None) };
     }
 
-    fn receive(handle: LPARAM, pending: &mut Motion) {
+    fn physical_left_down() -> bool {
+        unsafe { (GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0 }
+    }
+
+    fn physical_modifier_down() -> bool {
+        unsafe {
+            (GetAsyncKeyState(VK_SHIFT as i32)
+                | GetAsyncKeyState(VK_CONTROL as i32)
+                | GetAsyncKeyState(VK_MENU as i32)) as u16
+                & 0x8000
+                != 0
+        }
+    }
+
+    fn receive(handle: LPARAM, scene: &mut Scene) {
         let mut data = RAWINPUT::default();
         let mut size = size_of::<RAWINPUT>() as u32;
         // 只接受固定大小的键盘或鼠标数据包，交还给窗口原本的消息处理流程。
@@ -116,25 +140,19 @@ mod win {
             match data.header.dwType {
                 RIM_TYPEKEYBOARD => {
                     let key = data.data.keyboard;
-                    pending.keyboard(key.VKey, u32::from(key.Flags) & RI_KEY_BREAK != 0);
+                    scene
+                        .pending
+                        .keyboard(key.VKey, u32::from(key.Flags) & RI_KEY_BREAK != 0);
                 }
                 RIM_TYPEMOUSE => {
                     let mouse = data.data.mouse;
                     let buttons = u32::from(mouse.Anonymous.Anonymous.usButtonFlags);
-                    if buttons & RI_MOUSE_LEFT_BUTTON_DOWN != 0 {
-                        pending.press = true;
-                        pending.release = false;
-                    }
-                    pending.release |= buttons & RI_MOUSE_LEFT_BUTTON_UP != 0;
-                    if mouse.lLastX != 0 {
-                        pending.dx = mouse.lLastX.signum() as i8;
-                    }
-                    if mouse.lLastY != 0 {
-                        pending.dy = mouse.lLastY.signum() as i8;
-                    }
+                    // 位移在一帧窗口内累加原始相对增量，不再只取 ±1 方向。
+                    scene.sum_x = (scene.sum_x + mouse.lLastX).clamp(-240, 240);
+                    scene.sum_y = (scene.sum_y + mouse.lLastY).clamp(-240, 240);
                     if buttons & RI_MOUSE_WHEEL != 0 {
                         // 滚动只传方向，和移动鼠标分开，不携带滚动量。
-                        pending.wheel =
+                        scene.pending.wheel =
                             -(mouse.Anonymous.Anonymous.usButtonData as i16).signum() as i8;
                     }
                 }
@@ -162,13 +180,37 @@ mod win {
                 if flush {
                     KillTimer(hwnd, ID);
                     scene.scheduled = false;
-                    let frame = std::mem::take(&mut scene.pending);
+                    let mut frame = std::mem::take(&mut scene.pending);
+                    // 以物理按键实时状态为准对账，漏收 keyup / mouseup 不会永久粘键。
+                    let phys_down = physical_left_down();
+                    let phys_mod = physical_modifier_down();
+                    frame.press = phys_down && !scene.sent_down;
+                    frame.release = !phys_down && scene.sent_down;
+                    scene.sent_down = phys_down;
+                    frame.modifier = if phys_mod != scene.mod_down {
+                        scene.mod_down = phys_mod;
+                        Some(phys_mod)
+                    } else {
+                        None
+                    };
+                    frame.dx = normalized_axis(scene.sum_x);
+                    frame.dy = normalized_axis(scene.sum_y);
+                    scene.sum_x = 0;
+                    scene.sum_y = 0;
+                    // 按住期间保留 32ms 心跳，即使后续没有任何输入事件也能检测到松开。
+                    if scene.sent_down || scene.mod_down {
+                        scene.scheduled = SetTimer(hwnd, ID, 32, None) != 0;
+                    }
                     return (active && frame != Motion::default())
                         .then(|| (scene.window.clone(), frame));
                 }
                 if active {
-                    receive(l, &mut scene.pending);
-                    if !scene.scheduled && scene.pending != Motion::default() {
+                    receive(l, scene);
+                    if !scene.scheduled
+                        && (scene.pending != Motion::default()
+                            || scene.sum_x != 0
+                            || scene.sum_y != 0)
+                    {
                         scene.scheduled = SetTimer(hwnd, ID, 32, None) != 0;
                     }
                 }
@@ -183,51 +225,69 @@ mod win {
 
     pub fn configure(window: WebviewWindow, enabled: bool) -> Result<(), String> {
         let target = window.clone();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
         window
             .run_on_main_thread(move || {
-                let Ok(handle) = target.hwnd() else { return };
-                let hwnd = handle.0 as HWND;
-                if SCENE.with(|slot| slot.borrow().is_some()) == enabled {
-                    return;
-                }
-                // 仅在窗口所属线程安装、移除。关闭后立即丢弃尚未送出的那一帧。
-                unsafe {
-                    let devices = [2, 6].map(|usage| RAWINPUTDEVICE {
-                        usUsagePage: 1,
-                        usUsage: usage,
-                        dwFlags: if enabled {
-                            RIDEV_INPUTSINK
-                        } else {
-                            RIDEV_REMOVE
-                        },
-                        hwndTarget: if enabled { hwnd } else { null_mut() },
-                    });
-                    let install = !enabled || SetWindowSubclass(hwnd, Some(procedure), ID, 0) != 0;
-                    let ok = install
-                        && RegisterRawInputDevices(
-                            devices.as_ptr(),
-                            2,
-                            size_of::<RAWINPUTDEVICE>() as u32,
-                        ) != 0;
-                    if enabled && ok {
-                        SCENE.with(|slot| {
-                            slot.replace(Some(Scene {
-                                window: target.clone(),
-                                pending: Motion::default(),
-                                scheduled: false,
-                            }))
-                        });
-                    } else {
-                        KillTimer(hwnd, ID);
-                        SCENE.with(|slot| slot.replace(None));
-                        RemoveWindowSubclass(hwnd, Some(procedure), ID);
-                    }
-                    if !ok {
-                        let _ = target.emit_to("main", "follow-error", ());
-                    }
-                }
+                let _ = tx.send(apply(&target, enabled));
             })
-            .map_err(|err| err.to_string())
+            .map_err(|err| format!("无法切换键鼠跟随: {err}"))?;
+        rx.recv_timeout(Duration::from_secs(3))
+            .map_err(|_| "键鼠跟随配置超时".to_string())?
+    }
+
+    fn apply(target: &WebviewWindow, enabled: bool) -> Result<(), String> {
+        let hwnd = target
+            .hwnd()
+            .map_err(|err| format!("无法获取挂件窗口句柄: {err}"))?
+            .0 as HWND;
+        if SCENE.with(|slot| slot.borrow().is_some()) == enabled {
+            return Ok(());
+        }
+        // 仅在窗口所属线程安装、移除。关闭后立即丢弃尚未送出的那一帧。
+        unsafe {
+            let devices = [2, 6].map(|usage| RAWINPUTDEVICE {
+                usUsagePage: 1,
+                usUsage: usage,
+                dwFlags: if enabled {
+                    RIDEV_INPUTSINK
+                } else {
+                    RIDEV_REMOVE
+                },
+                hwndTarget: if enabled { hwnd } else { null_mut() },
+            });
+            if !enabled {
+                KillTimer(hwnd, ID);
+                SCENE.with(|slot| slot.replace(None));
+                RemoveWindowSubclass(hwnd, Some(procedure), ID);
+                RegisterRawInputDevices(devices.as_ptr(), 2, size_of::<RAWINPUTDEVICE>() as u32);
+                return Ok(());
+            }
+            let ok = SetWindowSubclass(hwnd, Some(procedure), ID, 0) != 0
+                && RegisterRawInputDevices(devices.as_ptr(), 2, size_of::<RAWINPUTDEVICE>() as u32)
+                    != 0;
+            if ok {
+                // 开启瞬间已经按住的键不补发按下，避免勾选开关的那次点击带动工位鼠标。
+                let down = physical_left_down();
+                let mod_down = physical_modifier_down();
+                SCENE.with(|slot| {
+                    slot.replace(Some(Scene {
+                        window: target.clone(),
+                        pending: Motion::default(),
+                        sum_x: 0,
+                        sum_y: 0,
+                        sent_down: down,
+                        mod_down,
+                        scheduled: false,
+                    }))
+                });
+                Ok(())
+            } else {
+                KillTimer(hwnd, ID);
+                SCENE.with(|slot| slot.replace(None));
+                RemoveWindowSubclass(hwnd, Some(procedure), ID);
+                Err("无法注册键鼠输入监听，请检查系统权限后重试".to_string())
+            }
+        }
     }
 }
 
@@ -253,6 +313,15 @@ mod tests {
         assert_eq!(a.action, Some("erase"));
         a.keyboard(0x10, true);
         assert_eq!(a.modifier, Some(false));
+    }
+
+    #[test]
+    fn mouse_axis_preserves_proportional_movement_and_clamps() {
+        assert_eq!(normalized_axis(0), 0.0);
+        assert_eq!(normalized_axis(15), 0.25);
+        assert_eq!(normalized_axis(-15), -0.25);
+        assert_eq!(normalized_axis(600), 1.0);
+        assert_eq!(normalized_axis(-600), -1.0);
     }
 
     #[test]

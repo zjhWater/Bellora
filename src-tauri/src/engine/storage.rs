@@ -1,5 +1,5 @@
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::state::PersistedState;
@@ -33,6 +33,10 @@ impl Storage {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    fn backup_path(&self) -> PathBuf {
+        self.path.with_extension("json.bak")
     }
 
     /// 存档通过重命名替换，用单独的锁文件覆盖整个应用生命周期。
@@ -77,6 +81,21 @@ impl Storage {
                     ));
                 }
                 fs::rename(&self.path, &backup)?;
+                let bak_path = self.backup_path();
+                let recovered = fs::read(&bak_path)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<PersistedState>(&bytes).ok());
+                if let Some(mut state) = recovered {
+                    state.settings.normalize();
+                    return Ok(LoadResult {
+                        state,
+                        issue: Some(format!(
+                            "state.json 解析失败({err})，已备份到 {}，并从 {} 恢复设置与历史记录",
+                            backup.display(),
+                            bak_path.display()
+                        )),
+                    });
+                }
                 Ok(LoadResult {
                     state: PersistedState::default(),
                     issue: Some(format!(
@@ -92,13 +111,30 @@ impl Storage {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let tmp = self.path.with_extension("json.tmp");
         let data = serde_json::to_vec_pretty(state)
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-        fs::write(&tmp, data)?;
+        let tmp = self.path.with_extension("json.tmp");
+        write_synced(&tmp, &data)?;
         fs::rename(&tmp, &self.path)?;
+        // 上一份良好快照：主文件因掉电变成全零时用它恢复设置与历史。备份失败不影响主存档。
+        let bak = self.backup_path();
+        let bak_tmp = self.path.with_extension("json.bak.tmp");
+        if write_synced(&bak_tmp, &data).is_ok() {
+            let _ = fs::rename(&bak_tmp, &bak);
+        }
         Ok(())
     }
+}
+
+// NTFS 在异常断电时会先落盘文件长度、后落数据页；重命名前必须刷盘避免全零文件。
+fn write_synced(path: &Path, data: &[u8]) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)?;
+    file.write_all(data)?;
+    file.sync_all()
 }
 
 #[cfg(test)]
@@ -157,6 +193,47 @@ mod tests {
         assert_eq!(loaded.state.day.water_ms, 123_000);
         assert_eq!(loaded.state.day.full_since, Some(1_000));
         assert!(!dir.join("state.json.tmp").exists());
+        assert!(!dir.join("state.json.bak.tmp").exists());
+        assert!(dir.join("state.json.bak").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zero_filled_save_recovers_settings_and_history_from_last_good_backup() {
+        use crate::engine::state::DayRecord;
+        let (storage, dir) = temp_storage("zerofill-recovery");
+        let state = PersistedState {
+            settings: Settings {
+                follow_input: true,
+                auto_start: true,
+                interval: 45,
+                ..Settings::default()
+            },
+            history: vec![DayRecord {
+                day_key: "2026-12-29".into(),
+                worked_ms: 100_000,
+                drinks: 7,
+                stand_acks: 4,
+            }],
+            ..PersistedState::default()
+        };
+        storage.save(&state).unwrap();
+        // 模拟掉电后 NTFS 只留下长度、数据全为 0x00 的文件。
+        fs::write(storage.path(), vec![0_u8; 4096]).unwrap();
+
+        let loaded = storage.load().unwrap();
+        assert!(loaded.issue.is_some());
+        assert!(loaded.state.settings.follow_input);
+        assert!(loaded.state.settings.auto_start);
+        assert_eq!(loaded.state.settings.interval, 45);
+        assert_eq!(loaded.state.history.len(), 1);
+        assert_eq!(loaded.state.history[0].drinks, 7);
+        assert!(loaded.issue.unwrap().contains("恢复设置与历史记录"));
+
+        storage.save(&loaded.state).unwrap();
+        let reloaded = storage.load().unwrap();
+        assert!(reloaded.issue.is_none());
+        assert!(reloaded.state.settings.follow_input);
         let _ = fs::remove_dir_all(&dir);
     }
 

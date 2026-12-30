@@ -2,8 +2,13 @@ use crate::engine::InputActivity;
 
 #[derive(Default)]
 pub struct InputMonitor {
-    #[cfg(windows)]
     locked: bool,
+}
+
+impl InputMonitor {
+    pub fn is_locked(&self) -> bool {
+        self.locked
+    }
 }
 
 impl InputMonitor {

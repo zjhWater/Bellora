@@ -51,4 +51,4 @@ try { node --test tests/widget.test.cjs } finally { Remove-Item Env:RUN_WIDGET_U
 | 找不到 Bellora | 在托盘菜单中选“显示挂件”。如果用了多台显示器，检查其他屏幕，或重启应用让挂件回到工作区。 |
 | 没有起身提醒 | 确认已上班，点“+”展开迷你杯排，再检查是否暂停了提醒。全屏勿扰也会推迟提醒。 |
 | 没有声音或通知 | 先点一下挂件，再检查应用提示音、系统音量和 Windows 勿扰设置。 |
-| 进度丢失 | 在 `%APPDATA%\Reminder4Health\state.json` 旁查找 `state.json.corrupt-*`。恢复前先退出应用并备份整个目录。 |
+| 进度丢失 | 保存前会先刷盘并同步更新同目录 `state.json.bak`；主存档损坏时会先备份为 `state.json.corrupt-*` 并自动从 `state.json.bak` 恢复设置与历史。手动恢复前请先退出应用并备份整个目录。 |
